@@ -1280,8 +1280,9 @@ describe('Wave B/C view wiring render smoke', () => {
       />,
     );
 
-    // Wave B section with all four games as interactive solo-lobby tiles.
-    expect(html).toContain('Wave B');
+    // User-facing sections (no exposed Wave A/B/C dev headings).
+    expect(html).toContain('Bot Duel Arena');
+    expect(html).toContain('Solo Cognitive Training');
     expect(html).toContain('aria-label="Dual N-Back — open solo lobby"');
     expect(html).toContain('aria-label="Stroop Challenge — open solo lobby"');
     expect(html).toContain('aria-label="Reaction Master — open solo lobby"');
@@ -1291,7 +1292,6 @@ describe('Wave B/C view wiring render smoke', () => {
     expect(html).toContain('>G07</span>');
     expect(html).toContain('>G09</span>');
 
-    expect(html).toContain('Wave C');
     expect(html).toContain('aria-label="Spatial Rotation — open solo lobby"');
     expect(html).toContain('aria-label="Attention Switch — open solo lobby"');
     expect(html).toContain('Solo Practice · Elo unchanged');
@@ -1339,8 +1339,8 @@ describe('Wave B/C view wiring render smoke', () => {
       />,
     );
 
-    expect(html).toContain('Include Wave B in Daily Challenge');
-    expect(html).toContain('Opt in to the Wave B pool for daily sessions');
+    expect(html).toContain('Include Solo Practice games in Daily Challenge');
+    expect(html).toContain('Include solo cognitive training games in daily sessions');
   });
 
   it('renders ProgressView with the shared-technique note and the disclaimer', () => {

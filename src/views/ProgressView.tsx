@@ -1,17 +1,19 @@
 /**
- * ProgressView — Advanced dashboard, rating history curve and weakness report.
+ * ProgressView — High-Tech dashboard, rating history curve, and weakness report.
  *
  * Every number is computed by the domain (`metrics.ts`, `adaptive.ts`,
- * `weakness.ts`) from the persisted logs. Where Wave B/C has no data the tiles
- * show an em dash or "Play more" — a metric is never faked.
+ * `weakness.ts`) from persisted logs. All sub-types use human-readable copy via
+ * `formatSubTypeLabel` (zero raw snake_case).
  */
 
 import { useMemo, useState } from 'react';
 
 import {
-  METRIC_DISCLAIMER,
   METRIC_KEYS,
+  accuracyRate,
+  attemptsByCategory,
   computeDashboardMetrics,
+  meanLatency,
 } from '../domain/metrics';
 import type { MetricResult } from '../domain/metrics';
 import { getCategory } from '../domain/registry';
@@ -20,13 +22,14 @@ import { formatElo, getRatingEntry } from '../domain/elo';
 import { formatDuration } from '../utils/dateUtils';
 import { analyzeWeaknesses } from '../domain/weakness';
 import { toLocalDateKey } from '../domain/streak';
-import { attemptsByCategory, accuracyRate, meanLatency } from '../domain/metrics';
+import { GAME_DISPLAY_META, formatSubTypeLabel } from '../domain/displayLabels';
 import type { MatiksSaveDataV2 } from '../storage/schema';
 import type { RatingSnapshot, SidecarData } from '../storage/store';
 import { CATEGORY_IDS } from '../domain/types';
 import type { CategoryId } from '../domain/types';
 
-import { Card, SectionTitle } from '../components/ui';
+import { GameIcon } from '../components/icons';
+import { Button, HudCard, SectionTitle, StatTile, TopBar } from '../components/ui';
 
 export interface ProgressViewProps {
   readonly data: MatiksSaveDataV2;
@@ -43,9 +46,12 @@ const RANGES = [
 
 type RangeId = (typeof RANGES)[number]['id'];
 
+const SESSION_PAGE_SIZE = 10;
+
 export function ProgressView({ data, telemetry }: ProgressViewProps) {
   const [category, setCategory] = useState<CategoryId>('mathematics');
   const [range, setRange] = useState<RangeId>('30D');
+  const [visibleSessions, setVisibleSessions] = useState(SESSION_PAGE_SIZE);
 
   const today = toLocalDateKey(new Date());
 
@@ -75,15 +81,29 @@ export function ProgressView({ data, telemetry }: ProgressViewProps) {
     };
   }, [data.logs.attempts, category]);
 
+  const currentRating = getRatingEntry(data.ratings, category);
+
+  const recentSessions = useMemo(
+    () => [...data.logs.sessions].reverse(),
+    [data.logs.sessions],
+  );
+
   return (
     <div className="min-h-dvh bg-base pb-24 sm:pb-8 sm:pl-20">
-      <div className="mx-auto w-full max-w-3xl space-y-5 px-4 py-5">
-        <h1 className="text-xl font-bold text-text-primary">Progress</h1>
+      <TopBar
+        left={<span className="text-sm font-bold text-text-primary">Progress</span>}
+        right={
+          <span className="text-xs font-medium text-text-muted">Personal Analytics</span>
+        }
+      />
+
+      <main className="mx-auto w-full max-w-lg space-y-5 px-4 py-4">
+        <h1 className="sr-only">Progress</h1>
 
         {/* --- 8 cognitive metrics ---------------------------------- */}
         <section>
           <SectionTitle>Cognitive Metrics</SectionTitle>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2.5">
             {METRIC_KEYS.map((key) => (
               <MetricCard key={key} metric={metrics[key]} />
             ))}
@@ -94,7 +114,12 @@ export function ProgressView({ data, telemetry }: ProgressViewProps) {
         <section>
           <SectionTitle>Rating History</SectionTitle>
 
-          <div className="mb-2 flex flex-wrap gap-1.5">
+          {/* Single-row horizontally scrollable category filter strip */}
+          <div
+            className="mb-2 flex gap-2 overflow-x-auto pb-1"
+            role="group"
+            aria-label="Filter rating history by category"
+          >
             {CATEGORY_IDS.map((id) => (
               <Chip
                 key={id}
@@ -105,7 +130,7 @@ export function ProgressView({ data, telemetry }: ProgressViewProps) {
             ))}
           </div>
 
-          <div className="mb-3 flex gap-1.5">
+          <div className="mb-3 flex gap-1.5" role="group" aria-label="Time range">
             {RANGES.map((entry) => (
               <Chip
                 key={entry.id}
@@ -116,41 +141,60 @@ export function ProgressView({ data, telemetry }: ProgressViewProps) {
             ))}
           </div>
 
-          <Card>
+          <HudCard accent="primary" className="space-y-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs text-text-secondary">
+              <span>
+                {getCategory(category).label}:{' '}
+                <strong className="font-mono font-bold tabular-nums text-text-primary">
+                  {formatElo(currentRating.rating)}
+                </strong>
+              </span>
+              <span className="font-mono tabular-nums text-text-muted">
+                {curve.length > 0
+                  ? `${curve.length} pts · ${range}`
+                  : `${currentRating.gamesPlayed} games · ${range}`}
+              </span>
+            </div>
+
             <RatingChart points={curve} accent={getCategory(category).accentHex} />
-          </Card>
+          </HudCard>
 
           {/* Accuracy and speed stay separate — never merged into one score. */}
-          <div className="mt-2 grid grid-cols-2 gap-2">
-            <SummaryTile
+          <div className="mt-2.5 grid grid-cols-2 gap-2.5">
+            <StatTile
               label="Accuracy"
               value={
-                categoryStats.samples === 0 ? '—' : `${Math.round(categoryStats.accuracy * 100)}%`
-              }
-              hint={
-                categoryStats.samples === 0 ? 'Play more' : `${categoryStats.samples} attempts`
+                categoryStats.samples === 0
+                  ? '—'
+                  : `${Math.round(categoryStats.accuracy * 100)}%`
               }
             />
-            <SummaryTile
+            <StatTile
               label="Avg Speed"
               value={
-                categoryStats.samples === 0 ? '—' : `${(categoryStats.avgLatencyMs / 1000).toFixed(1)}s`
+                categoryStats.samples === 0
+                  ? '—'
+                  : `${(categoryStats.avgLatencyMs / 1000).toFixed(1)}s`
               }
-              hint={categoryStats.samples === 0 ? 'Play more' : 'mean latency'}
             />
           </div>
+          <p className="mt-1 text-[11px] text-text-muted">
+            {categoryStats.samples === 0
+              ? 'Play more rounds in this category to populate stats.'
+              : `${categoryStats.samples} attempts recorded in ${getCategory(category).label}.`}
+          </p>
         </section>
 
         {/* --- Per-category SkillState isolation --------------------- */}
         <section>
           <SectionTitle>Category Skill</SectionTitle>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <div className="grid grid-cols-2 gap-2.5">
             {CATEGORY_IDS.map((id) => {
               const skill = getCategorySkillState(data.adaptive, id);
               const rating = getRatingEntry(data.ratings, id);
 
               return (
-                <div key={id} className="surface-card p-3">
+                <HudCard key={id}>
                   <div className="mb-2 flex items-center justify-between gap-2">
                     <span className="truncate text-xs font-semibold text-text-primary">
                       {getCategory(id).label}
@@ -171,20 +215,18 @@ export function ProgressView({ data, telemetry }: ProgressViewProps) {
                     />
                     <MiniRow label="Games" value={String(rating.gamesPlayed)} />
                   </dl>
-                </div>
+                </HudCard>
               );
             })}
           </div>
 
           <p
             data-testid="shared-technique-note"
-            className="mt-2 rounded-key border border-subtle bg-elevated px-3 py-2 text-[11px] leading-relaxed text-text-tertiary"
+            className="mt-2.5 rounded-key border border-subtle bg-surface-2 px-3 py-2 text-[11px] leading-relaxed text-text-muted"
           >
-            Some technique badges are shared across games — Mental Visualization is fed by Grid
-            Puzzle and Visual Memory shape recall, Sequence Recall by Sequence Memory and Visual
-            Memory grid recall, and Selective Attention by Stroop selective probe. Playing any of
-            those games moves the shared technique badge. Category levels stay isolated per
-            category.
+            Some technique badges are shared across games — Mental Visualization, Sequence Recall,
+            and Selective Attention update from every game that trains them. Category levels stay
+            isolated per category.
           </p>
         </section>
 
@@ -193,18 +235,18 @@ export function ProgressView({ data, telemetry }: ProgressViewProps) {
           <SectionTitle>Weakness Analysis</SectionTitle>
 
           {weakness.allBuckets.length === 0 ? (
-            <Card>
+            <HudCard>
               <p className="text-sm text-text-secondary">
                 Not enough data yet. Play a few rounds to build a diagnosis.
               </p>
-            </Card>
+            </HudCard>
           ) : (
             <div className="space-y-3">
               <WeaknessList
                 title="Weak sub-types"
                 rows={weakness.weakSubTypes.slice(0, 5).map((r) => ({
                   key: r.key,
-                  label: r.subType,
+                  label: formatSubTypeLabel(r.subType),
                   detail: `${Math.round(r.accuracy * 100)}% · L${r.level}`,
                 }))}
               />
@@ -213,7 +255,7 @@ export function ProgressView({ data, telemetry }: ProgressViewProps) {
                 title="Slowest sub-types"
                 rows={weakness.slowSubTypes.slice(0, 5).map((r) => ({
                   key: r.key,
-                  label: r.subType,
+                  label: formatSubTypeLabel(r.subType),
                   detail: `${(r.avgLatencyMs / 1000).toFixed(1)}s vs ${(r.targetLatencyMs / 1000).toFixed(1)}s target`,
                 }))}
               />
@@ -222,7 +264,7 @@ export function ProgressView({ data, telemetry }: ProgressViewProps) {
                 title="Drop-off levels"
                 rows={weakness.dropOffLevels.slice(0, 5).map((d) => ({
                   key: `${d.gameId}:${d.subType}:L${d.level}`,
-                  label: `${d.subType} L${d.level}`,
+                  label: `${formatSubTypeLabel(d.subType)} L${d.level}`,
                   detail:
                     d.previousAccuracy === null
                       ? `${Math.round(d.accuracy * 100)}%`
@@ -233,11 +275,55 @@ export function ProgressView({ data, telemetry }: ProgressViewProps) {
           )}
         </section>
 
-        {/* --- Disclaimer (always visible) ---------------------------- */}
-        <footer className="rounded-card border border-subtle bg-elevated p-4">
-          <p className="text-xs leading-relaxed text-text-tertiary">{METRIC_DISCLAIMER}</p>
-        </footer>
-      </div>
+        {/* --- Paginated recent sessions (3 GB RAM perf) -------------- */}
+        {recentSessions.length > 0 ? (
+          <section>
+            <SectionTitle>Recent Sessions</SectionTitle>
+            <ul className="space-y-2">
+              {recentSessions.slice(0, visibleSessions).map((session) => (
+                <li
+                  key={session.id}
+                  className="flex items-center gap-3 rounded-card border border-subtle bg-surface p-3"
+                >
+                  <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-key bg-surface-2 text-accent">
+                    <GameIcon gameId={session.gameId} className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-semibold text-text-primary">
+                      {GAME_DISPLAY_META[session.gameId].title}
+                    </div>
+                    <div className="text-xs text-text-muted">
+                      {session.correct}/{session.roundsPlayed} correct ·{' '}
+                      {formatDuration(session.durationMs / 1000)}
+                    </div>
+                  </div>
+                  <span className="shrink-0 font-mono text-xs font-semibold tabular-nums text-text-secondary">
+                    {session.score} pts
+                  </span>
+                </li>
+              ))}
+            </ul>
+
+            {recentSessions.length > visibleSessions ? (
+              <Button
+                variant="secondary"
+                className="mt-2.5 w-full"
+                onClick={() => setVisibleSessions((prev) => prev + SESSION_PAGE_SIZE)}
+              >
+                Show more ({recentSessions.length - visibleSessions} left)
+              </Button>
+            ) : null}
+          </section>
+        ) : null}
+
+        {/* --- Concise 2-line practice notice ------------------------- */}
+        <HudCard>
+          <p className="text-xs leading-relaxed text-text-muted">
+            Metrics track personal practice across these games only — they are NOT standardized IQ
+            scores or clinical assessments.
+          </p>
+        </HudCard>
+      </main>
     </div>
   );
 }
@@ -246,10 +332,6 @@ export function ProgressView({ data, telemetry }: ProgressViewProps) {
 /* Metric card                                                         */
 /* ------------------------------------------------------------------ */
 
-/**
- * One metric tile. A metric with no samples shows an em dash and "Play more"
- * rather than a zero that would read as a real (bad) score.
- */
 function MetricCard({ metric }: { readonly metric: MetricResult }) {
   const hasData = metric.sampleCount > 0;
   const isDuration = metric.unit === 'seconds';
@@ -261,12 +343,12 @@ function MetricCard({ metric }: { readonly metric: MetricResult }) {
     : '—';
 
   return (
-    <div className="surface-card p-3">
+    <div className="rounded-card border border-subtle bg-surface p-3">
       <div className="mb-1 truncate text-xs font-medium text-text-secondary" title={metric.label}>
         {metric.label}
       </div>
       <div className="font-mono text-2xl font-bold tabular-nums text-text-primary">{display}</div>
-      <div className="mt-1 text-[10px] text-text-tertiary">
+      <div className="mt-1 text-[10px] text-text-muted">
         {hasData ? `${metric.sampleCount} samples · ${metric.confidence}` : 'Play more'}
       </div>
     </div>
@@ -303,10 +385,7 @@ function buildCurve(
     .sort((a, b) => a.at - b.at);
 }
 
-/**
- * Responsive SVG line chart. No chart library: a polyline plus an area fill,
- * with tap/hover tooltips driven by the nearest point.
- */
+/** Responsive SVG line chart with zero chart-library overhead. */
 function RatingChart({
   points,
   accent,
@@ -318,7 +397,7 @@ function RatingChart({
 
   if (points.length === 0) {
     return (
-      <p className="py-8 text-center text-sm text-text-secondary">
+      <p className="py-6 text-center text-sm text-text-secondary">
         No rating history for this category yet.
       </p>
     );
@@ -336,7 +415,8 @@ function RatingChart({
   const xFor = (index: number): number =>
     points.length === 1 ? width / 2 : pad + (index / (points.length - 1)) * (width - pad * 2);
 
-  const yFor = (rating: number): number => height - pad - ((rating - min) / span) * (height - pad * 2);
+  const yFor = (rating: number): number =>
+    height - pad - ((rating - min) / span) * (height - pad * 2);
 
   const line = points.map((p, i) => `${xFor(i)},${yFor(p.rating)}`).join(' ');
   const area = `${pad},${height - pad} ${line} ${width - pad},${height - pad}`;
@@ -376,7 +456,7 @@ function RatingChart({
         ))}
       </svg>
 
-      <div className="mt-1 flex items-center justify-between font-mono text-xs tabular-nums text-text-tertiary">
+      <div className="mt-1 flex items-center justify-between font-mono text-xs tabular-nums text-text-muted">
         <span>{formatElo(min)}</span>
         {activePoint ? (
           <span className="text-text-primary">
@@ -409,10 +489,10 @@ function Chip({
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`min-h-12 rounded-key px-3 text-xs font-semibold transition-colors ${
+      className={`min-h-12 shrink-0 whitespace-nowrap rounded-key px-3 text-xs font-semibold transition-colors duration-fast focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
         active
-          ? 'bg-brand-lime text-ink'
-          : 'border border-subtle bg-elevated text-text-secondary hover:text-text-primary'
+          ? 'bg-accent text-on-accent'
+          : 'border border-subtle bg-surface-2 text-text-secondary hover:text-text-primary'
       }`}
     >
       {label}
@@ -420,28 +500,10 @@ function Chip({
   );
 }
 
-function SummaryTile({
-  label,
-  value,
-  hint,
-}: {
-  readonly label: string;
-  readonly value: string;
-  readonly hint: string;
-}) {
-  return (
-    <div className="surface-card p-3">
-      <div className="text-xs text-text-secondary">{label}</div>
-      <div className="font-mono text-xl font-bold tabular-nums text-text-primary">{value}</div>
-      <div className="text-[10px] text-text-tertiary">{hint}</div>
-    </div>
-  );
-}
-
 function MiniRow({ label, value }: { readonly label: string; readonly value: string }) {
   return (
     <div className="flex items-center justify-between gap-2">
-      <dt className="text-text-tertiary">{label}</dt>
+      <dt className="text-text-muted">{label}</dt>
       <dd className="font-mono font-semibold tabular-nums text-text-primary">{value}</dd>
     </div>
   );
@@ -465,13 +527,13 @@ function WeaknessList({
       </h3>
 
       {rows.length === 0 ? (
-        <p className="text-xs text-text-tertiary">Nothing flagged.</p>
+        <p className="text-xs text-text-muted">Nothing flagged.</p>
       ) : (
-        <ul className="space-y-1">
+        <ul className="space-y-1.5">
           {rows.map((row) => (
             <li
               key={row.key}
-              className="flex items-center justify-between gap-2 rounded-key bg-elevated px-3 py-2 text-xs"
+              className="flex items-center justify-between gap-2 rounded-key border border-subtle bg-surface-2 px-3 py-2 text-xs"
             >
               <span className="truncate font-medium text-text-primary">{row.label}</span>
               <span className="shrink-0 font-mono tabular-nums text-text-secondary">
