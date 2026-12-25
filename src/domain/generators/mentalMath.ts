@@ -181,7 +181,10 @@ export function generateMulGrid(
   const prompt: ArithmeticExpressionPrompt = {
     kind: 'arithmetic_expression',
     expression: `${a} × ${b}`,
-    operands: [{ operator: '+', value: a }],
+    operands: [
+      { operator: '+', value: a },
+      { operator: '×', value: b },
+    ],
   };
 
   return buildItem({
@@ -287,7 +290,10 @@ export function generateDivisionRound(
   const prompt: ArithmeticExpressionPrompt = {
     kind: 'arithmetic_expression',
     expression: `${dividend} ÷ ${divisor}`,
-    operands: [{ operator: '+', value: dividend }],
+    operands: [
+      { operator: '+', value: dividend },
+      { operator: '÷', value: divisor },
+    ],
   };
 
   return buildItem({

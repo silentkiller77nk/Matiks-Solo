@@ -19,7 +19,9 @@ import { createSidecarStore } from '../storage/sidecar';
 import { buildDuelSession } from '../domain/sessionBuilder';
 import type { SettlementSummary } from '../domain/duelEngine';
 import { createInitialAdaptiveProfile } from '../domain/adaptive';
+import { generateMathItem } from '../domain/generators';
 import type { GeneratedItem } from '../domain/generators';
+import { createRng } from '../domain/prng';
 import type { GameId } from '../domain/types';
 
 import { ArenaView } from '../views/ArenaView';
@@ -231,6 +233,35 @@ describe('Wave A board render', () => {
     expect(html).toContain('Calculate');
   });
 
+  it.each([
+    ['mul_grid', '×'],
+    ['division_round', '÷'],
+  ] as const)('renders the full %s expression with both operands and %s', (subType, symbol) => {
+    const item = generateMathItem(createRng(`board:${subType}`), subType, {
+      level: 5,
+      index: 0,
+    });
+    if (item.prompt.kind !== 'arithmetic_expression') throw new Error('expected arithmetic');
+
+    const html = renderToString(
+      <ItemBoard
+        item={item}
+        revealedDigitIndex={-1}
+        memorizing={false}
+        typed=""
+        onChoose={NOOP}
+        chooseDisabled={false}
+      />,
+    );
+
+    const [left, right] = item.prompt.operands;
+    if (!left || !right) throw new Error('missing operand');
+    expect(html).toContain(`aria-label="${item.prompt.expression}"`);
+    expect(html).toContain(`>${left.value}<`);
+    expect(html).toContain(`>${right.value}<`);
+    expect(html).toContain(`>${symbol}<`);
+  });
+
   it('renders the G02 reveal phase with the order instruction', () => {
     const item = itemFor('sequence_memory');
 
@@ -408,6 +439,30 @@ describe('ResultScreen render', () => {
     );
 
     expect(html).toContain('Practice Bot — K=0 (unrated)');
+  });
+
+  it('rounds unrounded Elo values on screen', () => {
+    const html = renderToString(
+      <ResultScreen
+        summary={sampleSummary({
+          ratingDelta: -12.6,
+          ratingBefore: 1200.49,
+          ratingAfter: 1187.89,
+        })}
+        gameId="mental_math_arena"
+        botName="Rival"
+        reduceMotion
+        onRematch={NOOP}
+        onBackToArena={NOOP}
+      />,
+    );
+
+    expect(html).toContain('>1200<');
+    expect(html).toContain('>1188<');
+    expect(html).toContain('-13');
+    expect(html).not.toContain('1200.49');
+    expect(html).not.toContain('1187.89');
+    expect(html).not.toContain('-12.6');
   });
 
   it('uses non-scolding copy on a loss', () => {

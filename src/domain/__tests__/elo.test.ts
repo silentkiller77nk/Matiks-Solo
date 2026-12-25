@@ -16,6 +16,7 @@ import {
   clampRating,
   createInitialRatingTable,
   expectedScore,
+  formatElo,
   getKFactor,
   getRatingEntry,
   ratingTablesEqual,
@@ -101,6 +102,14 @@ describe('clamping', () => {
     expect(clampDelta(500)).toBe(40);
     expect(clampDelta(12.4)).toBeCloseTo(12.4, 10);
     expect(clampDelta(Number.NaN)).toBe(0);
+  });
+});
+
+describe('formatElo', () => {
+  it('rounds unrounded ratings to whole display points', () => {
+    expect(formatElo(1176.580052853127)).toBe('1177');
+    expect(formatElo(1200)).toBe('1200');
+    expect(formatElo(-12.6)).toBe('-13');
   });
 });
 

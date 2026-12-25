@@ -18,7 +18,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { store, sidecar } from '../storage/store';
-import type { MatiksSaveDataV2 } from '../storage/schema';
+import type { MatiksSaveDataV2, ThemePreference } from '../storage/schema';
 import { createEmptySaveData } from '../storage/schema';
 import type { RawReadResult, SidecarData, RatingSnapshot } from '../storage/store';
 import { toLocalDateKey } from '../domain/streak';
@@ -54,6 +54,8 @@ export interface AppPreferences {
   readonly reduceMotion: boolean;
   readonly defaultMode: GameMode;
   readonly includeWaveBInDaily: boolean;
+  /** Optional so older test fixtures without `theme` remain compatible; defaults to `'dark'`. */
+  readonly theme?: ThemePreference;
 }
 
 export interface AppStoreApi {
@@ -189,6 +191,7 @@ export function useAppStore(): AppStoreApi {
       reduceMotion: settings?.reduceMotion ?? false,
       defaultMode: telemetry.defaultMode,
       includeWaveBInDaily: telemetry.includeWaveBInDaily,
+      theme: settings?.theme ?? 'dark',
     }),
     [settings, telemetry.defaultMode, telemetry.includeWaveBInDaily],
   );
@@ -310,7 +313,8 @@ export function useAppStore(): AppStoreApi {
       const hasSettingsPatch =
         patch.soundEnabled !== undefined ||
         patch.hapticsEnabled !== undefined ||
-        patch.reduceMotion !== undefined;
+        patch.reduceMotion !== undefined ||
+        patch.theme !== undefined;
 
       if (hasSettingsPatch) {
         commit((prev) => ({
@@ -320,6 +324,7 @@ export function useAppStore(): AppStoreApi {
             ...(patch.soundEnabled !== undefined ? { soundEnabled: patch.soundEnabled } : {}),
             ...(patch.hapticsEnabled !== undefined ? { hapticsEnabled: patch.hapticsEnabled } : {}),
             ...(patch.reduceMotion !== undefined ? { reduceMotion: patch.reduceMotion } : {}),
+            ...(patch.theme !== undefined ? { theme: patch.theme } : {}),
           },
         }));
       }

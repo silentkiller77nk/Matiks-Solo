@@ -36,6 +36,7 @@ import {
   WaveBResultCard,
   WaveBSession,
 } from '../components/waveB';
+import { SpatialReview } from '../components/waveB/SpatialRotationBoard';
 import type { WaveBBoardCompletion, WaveBLaunchRequest } from '../components/waveB';
 
 import {
@@ -53,6 +54,8 @@ import {
   reactionReducer,
 } from '../domain/waveB';
 import type { ReactionAction, ReactionEvent, ReactionState } from '../domain/waveB';
+import { evaluateSpatialRotation, generateSpatialRotationTrials } from '../domain/waveC';
+import { createRng } from '../domain/prng';
 import { toLocalDateKey } from '../domain/streak';
 import type { GameId, SubType } from '../domain/types';
 import { applyWaveBSessionToSaveData } from '../state/waveBSettlement';
@@ -388,17 +391,58 @@ describe('G05 Dual N-Back render smoke', () => {
 
     const html = htmlOf(<DualNBackReview evaluation={evaluation} />);
 
-    expect(html).toContain('Balanced Accuracy');
+    expect(html).toContain('Match Score (F1)');
     expect(html).toContain('Avg latency');
     expect(html).toContain('Dual hits');
     expect(html).toContain('Position');
     expect(html).toContain('Number');
+    expect(html).toContain('Position Accuracy');
+    expect(html).toContain('Number Accuracy');
     expect(html).toContain('Hits');
     expect(html).toContain('Misses');
     expect(html).toContain('False Alarms');
     expect(html).toContain('Review trials');
     expect(html).toContain('data-dual="true"');
     expect(html).toContain('>DUAL</span>');
+  });
+
+  it('shows em dashes instead of 0 ms when an N-Back block has no presses', () => {
+    const plan = createDualNBackPlan({ seed: 'smoke-g05-zero-press', level: 5 });
+    const responses = plan.steps.map(() => ({
+      posPressed: false,
+      numPressed: false,
+      latencyMs: null,
+    }));
+    const evaluation = evaluateDualNBack({ plan, responses });
+    expect(evaluation.avgLatencyMs).toBe(0);
+
+    const review = htmlOf(<DualNBackReview evaluation={evaluation} />);
+    expect(review).toContain('Match Score (F1)');
+    expect(review).not.toContain('0 ms');
+
+    const card = htmlOf(
+      <WaveBResultCard
+        gameId="dual_n_back"
+        subType="dual_n_back"
+        completion={{
+          records: [],
+          score: Math.round(evaluation.balancedAccuracy * 100),
+          accuracy: evaluation.balancedAccuracy,
+          accuracyLabel: 'Match Score (F1)',
+          avgLatencyMs: evaluation.avgLatencyMs,
+          medianLatencyMs: 0,
+          latencySampleCount: 0,
+          details: <DualNBackReview evaluation={evaluation} />,
+        }}
+        outcome={{ ok: false, reason: 'not_ready' }}
+        backLabel="Back to Arena"
+        onPlayAgain={NOOP}
+        onBack={NOOP}
+      />,
+    );
+    expect(card).toContain('Match Score (F1)');
+    expect(card).not.toContain('0 ms');
+    expect(card).toContain('—');
   });
 });
 
@@ -1020,6 +1064,73 @@ describe('WaveBResultCard render smoke', () => {
     if (outcome.info.rewards.leveledUp) {
       expect(html).toContain('Level up!');
     }
+  });
+
+  it('labels G08 session accuracy consistently at 5/10 in review and result card', () => {
+    const trials = generateSpatialRotationTrials(
+      createRng('g08-half-correct'),
+      5,
+      10,
+      'mental_rotation',
+    );
+    const responses = trials.map((trial, index) => ({
+      trialId: trial.id,
+      answer:
+        index < 5
+          ? trial.correctAnswer
+          : trial.correctAnswer === 'same'
+            ? 'mirrored'
+            : 'same',
+      latencyMs: 400,
+    }));
+    const evaluation = evaluateSpatialRotation(trials, responses);
+    expect(evaluation.accuracy).toBe(0.5);
+
+    const review = htmlOf(
+      <SpatialReview
+        correct={5}
+        total={10}
+        accuracy={evaluation.accuracy}
+        avgLatencyMs={evaluation.avgLatencyMs}
+      />,
+    );
+    expect(review).toContain('Session Accuracy');
+    expect(review).toContain('5/10');
+    expect(review).toContain('50%');
+
+    const card = htmlOf(
+      <WaveBResultCard
+        gameId="spatial_rotation"
+        subType="mental_rotation"
+        completion={{
+          records: evaluation.reviewRows.map((row) => ({
+            correct: row.correct,
+            latencyMs: row.latencyMs,
+          })),
+          score: Math.round(evaluation.accuracy * 100),
+          accuracy: evaluation.accuracy,
+          accuracyLabel: 'Session Accuracy',
+          avgLatencyMs: evaluation.avgLatencyMs,
+          medianLatencyMs: evaluation.medianLatencyMs,
+          latencySampleCount: evaluation.reviewRows.length,
+          details: (
+            <SpatialReview
+              correct={5}
+              total={10}
+              accuracy={evaluation.accuracy}
+              avgLatencyMs={evaluation.avgLatencyMs}
+            />
+          ),
+        }}
+        outcome={{ ok: false, reason: 'not_ready' }}
+        backLabel="Back to Arena"
+        onPlayAgain={NOOP}
+        onBack={NOOP}
+      />,
+    );
+    expect(card).toContain('Session Accuracy');
+    expect(card.match(/50%/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(card).toContain('5/10');
   });
 
   it('renders the honest failure alert instead of fake rewards', () => {

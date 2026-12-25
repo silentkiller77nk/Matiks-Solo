@@ -11,6 +11,7 @@
 import { useEffect, useState } from 'react';
 
 import type { SettlementSummary } from '../../domain/duelEngine';
+import { formatElo } from '../../domain/elo';
 import { getGame } from '../../domain/registry';
 import { Button, Card, Modal } from '../ui';
 import { RoundReview } from './RoundReview';
@@ -43,6 +44,7 @@ export function ResultScreen({
 
   const game = safeGame(gameId);
   const animatedRating = useCountUp(summary.ratingAfter, reduceMotion);
+  const roundedDelta = Math.round(summary.ratingDelta);
 
   const outcomeCopy = describeOutcome(summary, botName);
 
@@ -70,27 +72,27 @@ export function ResultScreen({
             <span className="text-xs uppercase tracking-wider text-text-secondary">Rating</span>
             <span
               className={`font-mono text-sm font-bold tabular-nums ${
-                summary.ratingDelta > 0
+                roundedDelta > 0
                   ? 'text-brand-lime'
-                  : summary.ratingDelta < 0
+                  : roundedDelta < 0
                     ? 'text-status-error'
                     : 'text-text-secondary'
               }`}
             >
-              {summary.ratingDelta > 0 ? '+' : ''}
-              {summary.ratingDelta}
+              {roundedDelta > 0 ? '+' : ''}
+              {formatElo(roundedDelta)}
             </span>
           </div>
 
           <div className="flex items-center justify-center gap-3">
             <span className="font-mono text-2xl font-bold tabular-nums text-text-secondary">
-              {summary.ratingBefore}
+              {formatElo(summary.ratingBefore)}
             </span>
             <span aria-hidden="true" className="text-text-tertiary">
               →
             </span>
             <span className="font-mono text-3xl font-bold tabular-nums text-text-primary">
-              {animatedRating}
+              {formatElo(animatedRating)}
             </span>
           </div>
 

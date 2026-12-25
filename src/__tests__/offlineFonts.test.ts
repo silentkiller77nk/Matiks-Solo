@@ -61,16 +61,16 @@ describe('offline fonts', () => {
     }
   });
 
-  it('imports Inter and JetBrains Mono from local @fontsource packages', () => {
+  it('imports Inter and JetBrains Mono Latin-only subsets from local @fontsource packages', () => {
     const css = readFileSync(join(SRC_DIR, 'index.css'), 'utf8');
 
-    expect(css).toContain("@import '@fontsource/inter/400.css'");
-    expect(css).toContain("@import '@fontsource/jetbrains-mono/400.css'");
-
-    // Every weight the design system uses must be present.
+    // Every weight the design system uses must be imported as Latin-only CSS.
     for (const weight of [400, 500, 600, 700]) {
-      expect(css).toContain(`@fontsource/inter/${weight}.css`);
-      expect(css).toContain(`@fontsource/jetbrains-mono/${weight}.css`);
+      expect(css).toContain(`@import '@fontsource/inter/latin-${weight}.css';`);
+      expect(css).toContain(`@import '@fontsource/jetbrains-mono/latin-${weight}.css';`);
+      // Prevent accidental re-introduction of all-subset bundles.
+      expect(css).not.toContain(`@import '@fontsource/inter/${weight}.css';`);
+      expect(css).not.toContain(`@import '@fontsource/jetbrains-mono/${weight}.css';`);
     }
   });
 
@@ -95,11 +95,13 @@ describe('offline fonts', () => {
 
   it('resolves the fontsource stylesheets from node_modules', () => {
     // Guards against a package that is declared but not actually installed.
-    for (const file of [
-      join(ROOT, 'node_modules/@fontsource/inter/400.css'),
-      join(ROOT, 'node_modules/@fontsource/jetbrains-mono/400.css'),
-    ]) {
-      expect(statSync(file).isFile()).toBe(true);
+    for (const weight of [400, 500, 600, 700]) {
+      for (const file of [
+        join(ROOT, `node_modules/@fontsource/inter/latin-${weight}.css`),
+        join(ROOT, `node_modules/@fontsource/jetbrains-mono/latin-${weight}.css`),
+      ]) {
+        expect(statSync(file).isFile()).toBe(true);
+      }
     }
   });
 });

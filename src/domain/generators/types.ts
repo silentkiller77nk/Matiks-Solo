@@ -29,11 +29,22 @@ export type InputKind = 'numeric' | 'sequence' | 'choice';
 /** G01 chain_sum / mul_grid / division_round: a signed operand chain. */
 export interface ArithmeticExpressionPrompt {
   readonly kind: 'arithmetic_expression';
-  /** Rendered expression, e.g. `24 + 78 - 34`. */
+  /** Rendered expression, e.g. `24 + 78 - 34` or `12 × 7`. */
   readonly expression: string;
-  readonly operands: readonly SignedOperand[];
+  /** Every operand of the expression in display order. */
+  readonly operands: readonly ExpressionOperand[];
 }
 
+export type ArithmeticOperator = '+' | '-' | '×' | '÷';
+
+/** An operand of any arithmetic prompt shape, with its display operator. */
+export interface ExpressionOperand {
+  /** Operator preceding this operand when it is not the first operand. */
+  readonly operator: ArithmeticOperator;
+  readonly value: number;
+}
+
+/** An operand in a signed additive chain (chain_sum only). */
 export interface SignedOperand {
   readonly operator: '+' | '-';
   readonly value: number;

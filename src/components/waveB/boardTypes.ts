@@ -20,8 +20,18 @@ export interface WaveBBoardCompletion {
   readonly score: number;
   /** Headline accuracy in [0, 1]. */
   readonly accuracy: number;
+  /**
+   * Optional explicit label for the headline accuracy tile. Defaults to
+   * "Session Accuracy"; G05 overrides it with its F1-based match score.
+   */
+  readonly accuracyLabel?: string;
   readonly avgLatencyMs: number;
   readonly medianLatencyMs: number;
+  /**
+   * Number of latency observations behind avg/median. Zero means the player
+   * made no presses, so latency tiles must render an em dash rather than 0 ms.
+   */
+  readonly latencySampleCount?: number;
   /** Board-specific result breakdown rendered inside the shared result card. */
   readonly details?: ReactNode;
 }

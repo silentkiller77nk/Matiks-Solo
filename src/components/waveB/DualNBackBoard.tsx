@@ -257,7 +257,7 @@ function StreamCard({
           </dd>
         </div>
         <div className="flex justify-between gap-2">
-          <dt className="text-text-tertiary">Accuracy</dt>
+          <dt className="text-text-tertiary">{title} Accuracy</dt>
           <dd className="font-mono font-semibold tabular-nums text-text-primary">
             {Math.round(stats.accuracy * 100)}%
           </dd>
@@ -268,11 +268,15 @@ function StreamCard({
 }
 
 export function DualNBackReview({ evaluation }: { readonly evaluation: DualNBackEvaluation }) {
+  const hasLatency = evaluation.trials.some(
+    (trial) => trial.latencyMs !== null && trial.latencyMs >= 0,
+  );
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-subtle bg-elevated px-3 py-2 text-xs">
         <span className="text-text-secondary">
-          Balanced Accuracy{' '}
+          Match Score (F1){' '}
           <span className="font-mono font-bold tabular-nums text-text-primary">
             {Math.round(evaluation.balancedAccuracy * 100)}%
           </span>
@@ -280,7 +284,7 @@ export function DualNBackReview({ evaluation }: { readonly evaluation: DualNBack
         <span className="text-text-secondary">
           Avg latency{' '}
           <span className="font-mono font-bold tabular-nums text-text-primary">
-            {Math.round(evaluation.avgLatencyMs)} ms
+            {hasLatency ? `${Math.round(evaluation.avgLatencyMs)} ms` : '—'}
           </span>
         </span>
         <span className="text-text-secondary">
@@ -445,8 +449,10 @@ export function DualNBackBoard({
           records: dualNBackTrialRecords(evaluation),
           score: Math.round(evaluation.balancedAccuracy * 100),
           accuracy: evaluation.balancedAccuracy,
+          accuracyLabel: 'Match Score (F1)',
           avgLatencyMs: evaluation.avgLatencyMs,
           medianLatencyMs: medianOf(latencies),
+          latencySampleCount: latencies.length,
           details: <DualNBackReview evaluation={evaluation} />,
         });
         return;

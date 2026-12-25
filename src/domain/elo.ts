@@ -131,6 +131,11 @@ export function clampDelta(delta: number): number {
   return Math.min(MAX_DELTA, Math.max(MIN_DELTA, delta));
 }
 
+/** Display-only formatting: Elo ratings are always shown as whole numbers. */
+export function formatElo(rating: number): string {
+  return String(Math.round(rating));
+}
+
 /* ------------------------------------------------------------------ */
 /* Match resolution                                                    */
 /* ------------------------------------------------------------------ */

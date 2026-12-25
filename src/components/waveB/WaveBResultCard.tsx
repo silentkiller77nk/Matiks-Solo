@@ -55,6 +55,12 @@ function streakLabel(outcome: string): string {
   }
 }
 
+function formatLatency(ms: number, sampleCount: number | undefined): string {
+  if (sampleCount === 0) return '—';
+  if (sampleCount === undefined && ms <= 0) return '—';
+  return `${Math.round(ms)} ms`;
+}
+
 function failureMessage(reason: string): string {
   switch (reason) {
     case 'not_ready':
@@ -125,7 +131,9 @@ export function WaveBResultCard({
             </div>
           </div>
           <div className="rounded-key bg-elevated px-3 py-2">
-            <div className="text-[11px] text-text-tertiary">Accuracy</div>
+            <div className="text-[11px] text-text-tertiary">
+              {completion.accuracyLabel ?? 'Session Accuracy'}
+            </div>
             <div className="font-mono text-2xl font-black tabular-nums text-text-primary">
               {Math.round(completion.accuracy * 100)}%
             </div>
@@ -133,13 +141,13 @@ export function WaveBResultCard({
           <div className="rounded-key bg-elevated px-3 py-2">
             <div className="text-[11px] text-text-tertiary">Avg latency</div>
             <div className="font-mono text-base font-bold tabular-nums text-text-primary">
-              {Math.round(completion.avgLatencyMs)} ms
+              {formatLatency(completion.avgLatencyMs, completion.latencySampleCount)}
             </div>
           </div>
           <div className="rounded-key bg-elevated px-3 py-2">
             <div className="text-[11px] text-text-tertiary">Median latency</div>
             <div className="font-mono text-base font-bold tabular-nums text-text-primary">
-              {Math.round(completion.medianLatencyMs)} ms
+              {formatLatency(completion.medianLatencyMs, completion.latencySampleCount)}
             </div>
           </div>
         </div>

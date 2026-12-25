@@ -16,7 +16,8 @@ import {
 import type { MetricResult } from '../domain/metrics';
 import { getCategory } from '../domain/registry';
 import { getCategorySkillState } from '../domain/adaptive';
-import { getRatingEntry } from '../domain/elo';
+import { formatElo, getRatingEntry } from '../domain/elo';
+import { formatDuration } from '../utils/dateUtils';
 import { analyzeWeaknesses } from '../domain/weakness';
 import { toLocalDateKey } from '../domain/streak';
 import { attemptsByCategory, accuracyRate, meanLatency } from '../domain/metrics';
@@ -163,7 +164,7 @@ export function ProgressView({ data, telemetry }: ProgressViewProps) {
 
                   <dl className="space-y-1 text-xs">
                     <MiniRow label="Level" value={`L${skill.level}`} />
-                    <MiniRow label="Rating" value={String(rating.rating)} />
+                    <MiniRow label="Rating" value={formatElo(rating.rating)} />
                     <MiniRow
                       label="Accuracy"
                       value={skill.attempts === 0 ? '—' : `${Math.round(skill.accuracy * 100)}%`}
@@ -255,7 +256,7 @@ function MetricCard({ metric }: { readonly metric: MetricResult }) {
 
   const display = hasData
     ? isDuration
-      ? `${Math.round(metric.value)}s`
+      ? formatDuration(metric.value)
       : String(Math.round(metric.value))
     : '—';
 
@@ -348,7 +349,7 @@ function RatingChart({
         viewBox={`0 0 ${width} ${height}`}
         className="w-full"
         role="img"
-        aria-label={`Rating history, ${points.length} points, from ${min} to ${max}`}
+        aria-label={`Rating history, ${points.length} points, from ${formatElo(min)} to ${formatElo(max)}`}
         onMouseLeave={() => setActive(null)}
       >
         <polygon points={area} fill={accent} opacity="0.12" />
@@ -376,15 +377,15 @@ function RatingChart({
       </svg>
 
       <div className="mt-1 flex items-center justify-between font-mono text-xs tabular-nums text-text-tertiary">
-        <span>{min}</span>
+        <span>{formatElo(min)}</span>
         {activePoint ? (
           <span className="text-text-primary">
-            {activePoint.rating} · {new Date(activePoint.at).toLocaleDateString()}
+            {formatElo(activePoint.rating)} · {new Date(activePoint.at).toLocaleDateString()}
           </span>
         ) : (
           <span>{points.length} pts</span>
         )}
-        <span>{max}</span>
+        <span>{formatElo(max)}</span>
       </div>
     </div>
   );

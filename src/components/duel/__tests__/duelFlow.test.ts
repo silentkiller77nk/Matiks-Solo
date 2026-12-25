@@ -11,13 +11,18 @@ import { describe, expect, it } from 'vitest';
 import { buildDuelSession } from '../../../domain/sessionBuilder';
 import { createInitialAdaptiveProfile } from '../../../domain/adaptive';
 import { createInitialRatingTable } from '../../../domain/elo';
+import { generateLogicItem } from '../../../domain/generators';
 import type { GeneratedItem } from '../../../domain/generators';
+import { createRng } from '../../../domain/prng';
 import type { GameId } from '../../../domain/types';
 
 import {
+  LOADING_MS,
+  MATCHMAKING_MS,
   PLAYER_ID,
   SUBMIT_DEBOUNCE_MS,
   canPushKey,
+  chooseAnswer,
   createDuelFlow,
   foundMatch,
   gradeItemAnswer,
@@ -27,6 +32,7 @@ import {
   pushKey,
   readyRound,
   settleDuel,
+  startOfflineDuel,
   submitAnswer,
   submitBotAnswer,
   timeoutRound,
@@ -183,6 +189,17 @@ describe('duel flow — phase machine', () => {
     expect(readyRound(flow, T0).duel).toBe(flow.duel);
   });
 
+  it('starts an offline bot duel immediately with no matchmaking or loading delay', () => {
+    expect(MATCHMAKING_MS).toBe(0);
+    expect(LOADING_MS).toBe(0);
+
+    const flow = startOfflineDuel(flowFor('mental_math_arena'), T0);
+    expect(flow.duel.phase).toBe('ROUND_ACTIVE');
+    expect(flow.duel.roundIndex).toBe(0);
+    expect(flow.duel.roundStartedAtMs).toBe(T0);
+    expect(flow.duel.deadlineMs).toBe(T0 + (flow.duel.items[0]?.timeLimitMs ?? 0));
+  });
+
   it('sets the deadline from the item time limit at round open', () => {
     let flow = flowFor('mental_math_arena');
     flow = foundMatch(flow, T0);
@@ -276,5 +293,60 @@ describe('duel flow — keypad and grading', () => {
     expect(
       submitAnswer({ ...first, input: item.answer }, item, at + SUBMIT_DEBOUNCE_MS - 1).duel,
     ).toBe(first.duel);
+  });
+
+  it('clears the keypad buffer on every round transition', () => {
+    const active = toFirstRound(flowFor('mental_math_arena'));
+    const item = active.duel.items[0];
+    if (!item) throw new Error('no item');
+
+    let withInput = active;
+    for (const digit of '42') withInput = pushKey(withInput, digit, item);
+    expect(withInput.input).toBe('42');
+
+    const resolved = timeoutRound(withInput, T0 + 10_000_000);
+    expect(resolved.duel.phase).toBe('ROUND_RESOLVED');
+
+    const next = nextRound(resolved, T0 + 10_100_000);
+    expect(next.duel.phase).toBe('ROUND_ACTIVE');
+    expect(next.duel.roundIndex).toBe(1);
+    expect(next.input).toBe('');
+  });
+
+  it('keeps choice and keypad input strictly separated across rounds', () => {
+    const rng = createRng('input-separation');
+    const choiceItem = generateLogicItem(rng, 'syllogism', { level: 5, index: 0 });
+    const numericItem = generateLogicItem(rng, 'number_pattern', { level: 5, index: 1 });
+    expect(choiceItem.inputKind).toBe('choice');
+    expect(numericItem.inputKind).toBe('numeric');
+
+    const customFlow = createDuelFlow({
+      gameId: 'logic_challenge',
+      mode: 'ranked_bot',
+      items: [choiceItem, numericItem],
+      ratings: RATINGS,
+      nowMs: T0,
+      seed: 'input-separation',
+    });
+    let flow = startOfflineDuel(customFlow, T0);
+    expect(flow.duel.phase).toBe('ROUND_ACTIVE');
+
+    // Keypad characters never enter a choice round.
+    expect(pushKey(flow, '7', choiceItem)).toBe(flow);
+    // A choice value never enters a numeric round.
+    expect(chooseAnswer(flow, '12', numericItem)).toBe(flow);
+
+    const chosen = chooseAnswer(flow, choiceItem.answer, choiceItem);
+    expect(chosen.input).toBe(choiceItem.answer);
+
+    const resolved = timeoutRound(chosen, T0 + 10_000_000);
+    const next = nextRound(resolved, T0 + 10_100_000);
+    expect(next.duel.roundIndex).toBe(1);
+    // The previous round's choice value must not leak into the numeric round.
+    expect(next.input).toBe('');
+    expect(chooseAnswer(next, '99', numericItem)).toBe(next);
+
+    const typed = pushKey(next, '9', numericItem);
+    expect(typed.input).toBe('9');
   });
 });

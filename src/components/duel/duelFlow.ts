@@ -29,10 +29,10 @@ import type { SequenceTiming } from './duelTiming';
 /* Pacing                                                              */
 /* ------------------------------------------------------------------ */
 
-/** How long the pairing animation runs before an opponent is revealed. */
-export const MATCHMAKING_MS = 1400;
-/** How long the "loading" beat runs before round one opens. */
-export const LOADING_MS = 700;
+/** Offline bot matching is immediate: no artificial pairing delay. */
+export const MATCHMAKING_MS = 0;
+/** Offline bot loading is immediate: round one opens right away. */
+export const LOADING_MS = 0;
 /** How long round feedback stays visible before the next round opens. */
 export const FEEDBACK_MS = 1200;
 /** Debounce on submit, guarding against double taps. */
@@ -190,6 +190,18 @@ export function readyRound(flow: DuelFlow, nowMs: number): DuelFlow {
   return dispatchDuel(flow, { type: 'READY', nowMs });
 }
 
+/**
+ * Walk an offline bot flow through every pre-round phase in one synchronous
+ * step. The opponent is local, so there is nothing to wait for.
+ */
+export function startOfflineDuel(flow: DuelFlow, nowMs: number): DuelFlow {
+  let next = flow;
+  if (next.duel.phase === 'QUEUED') next = foundMatch(next, nowMs);
+  if (next.duel.phase === 'FOUND') next = preload(next, nowMs);
+  if (next.duel.phase === 'LOADING') next = readyRound(next, nowMs);
+  return next;
+}
+
 /** Record a player submission and resolve the round when both are in. */
 export function submitAnswer(
   flow: DuelFlow,
@@ -276,7 +288,10 @@ export function isBotAnswerDue(flow: DuelFlow, nowMs: number): boolean {
 
 /** ROUND_RESOLVED → next ROUND_ACTIVE, or → MATCH_ENDED on the last round. */
 export function nextRound(flow: DuelFlow, nowMs: number): DuelFlow {
-  return dispatchDuel(flow, { type: 'NEXT_ROUND', nowMs });
+  const next = dispatchDuel(flow, { type: 'NEXT_ROUND', nowMs });
+  // Never leak the previous round's buffer (numeric digits or a choice value)
+  // into the next round's input state.
+  return next === flow ? flow : { ...next, input: '' };
 }
 
 /** MATCH_ENDED → SETTLED. */
@@ -284,14 +299,23 @@ export function settleDuel(flow: DuelFlow, nowMs: number): DuelFlow {
   return dispatchDuel(flow, { type: 'SETTLE', nowMs });
 }
 
-/** Append a keypad character, respecting the 7-digit cap and minus rule. */
+/** Append a keypad character, respecting the input kind, cap and minus rule. */
 export function pushKey(flow: DuelFlow, key: string, item: GeneratedItem | undefined): DuelFlow {
+  if (item?.inputKind === 'choice') return flow;
   if (!canPushKey(flow.input, key, item)) return flow;
   return { ...flow, input: key === 'backspace' ? flow.input.slice(0, -1) : flow.input + key };
 }
 
-/** Replace the buffer with an exact choice value (G03 choice puzzles). */
-export function chooseAnswer(flow: DuelFlow, value: string): DuelFlow {
+/**
+ * Replace the buffer with an exact choice value (G03 choice puzzles).
+ * When the item is supplied, reject choice input on numeric/sequence items.
+ */
+export function chooseAnswer(
+  flow: DuelFlow,
+  value: string,
+  item?: GeneratedItem,
+): DuelFlow {
+  if (item !== undefined && item.inputKind !== 'choice') return flow;
   return { ...flow, input: value };
 }
 

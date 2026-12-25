@@ -4,9 +4,8 @@ export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     /*
-     * `sm` is pinned to 600px (Tailwind's default is 640px) because the spec
-     * switches the bottom nav to a left rail at exactly 600px. Every view uses
-     * `sm:` for that switch, so overriding the breakpoint keeps them consistent.
+     * `sm` is pinned to 600px (Tailwind's default is 640px) because existing
+     * views switch layout classes at 600px.
      */
     screens: {
       sm: '600px',
@@ -17,22 +16,35 @@ export default {
     },
     extend: {
       colors: {
-        /* Surfaces */
-        base: '#121313',
-        card: '#1C1E1D',
-        elevated: '#222424',
-        keypad: '#2A3032',
-        hud: '#212C2B',
-        subtle: '#2B2E2D',
+        /* Semantic High-Tech Dual Theme surfaces (CSS-variable backed) */
+        base: 'var(--bg-base)',
+        surface: 'var(--bg-surface)',
+        'surface-2': 'var(--bg-surface-2)',
+        card: 'var(--bg-surface)',
+        elevated: 'var(--bg-surface-2)',
+        keypad: 'var(--bg-surface-2)',
+        hud: 'var(--bg-surface)',
+        subtle: 'var(--border-subtle)',
+        strong: 'var(--border-strong)',
 
-        /* Brand */
+        /* Theme-aware primary & secondary accents */
+        accent: {
+          DEFAULT: 'var(--accent-primary)',
+          primary: 'var(--accent-primary)',
+          bright: 'var(--accent-bright)',
+          tint: 'var(--accent-tint)',
+          secondary: 'var(--accent-secondary)',
+        },
+        'on-accent': 'var(--on-accent)',
+
+        /* Legacy brand tokens preserved for existing views & contrast guard */
         brand: {
           DEFAULT: '#22C55E',
           lime: '#22C55E',
           'lime-bright': '#74E384',
         },
 
-        /* Ink used on top of brand-lime */
+        /* Ink used on top of brand-lime (always near-black for WCAG AA) */
         ink: '#0A0A0A',
 
         /* Category accents */
@@ -47,17 +59,20 @@ export default {
 
         /* Status / economy */
         status: {
+          success: 'var(--status-success)',
+          error: 'var(--status-error)',
+          warn: 'var(--status-warn)',
           streak: '#F97316',
           xp: '#F59E0B',
           pi: '#34D399',
-          error: '#EF4444',
         },
 
-        /* Text */
+        /* Text (CSS-variable backed) */
         text: {
-          primary: '#FFFFFF',
-          secondary: '#8B949E',
-          tertiary: '#5C6669',
+          primary: 'var(--text-primary)',
+          secondary: 'var(--text-secondary)',
+          tertiary: 'var(--text-muted)',
+          muted: 'var(--text-muted)',
         },
       },
       fontFamily: {
@@ -73,7 +88,7 @@ export default {
       },
       spacing: {
         hud: '56px',
-        /* iOS home-indicator safe area; `pb-safe` keeps the bottom nav clear. */
+        /* Home-indicator / gesture-bar safe area. */
         safe: 'env(safe-area-inset-bottom, 0px)',
       },
       minHeight: {
@@ -83,17 +98,24 @@ export default {
       minWidth: {
         touch: '48px',
       },
+      transitionDuration: {
+        fast: '120ms',
+        micro: '150ms',
+      },
     },
   },
   plugins: [
     /**
-     * `pb-safe` / `mb-safe` — pad by the device safe-area inset so content is
-     * never hidden behind the iOS home indicator or Android gesture bar.
+     * Safe-area inset utilities for Android gesture bar and notch cutouts.
      */
     function safeAreaPlugin({ addUtilities }) {
       addUtilities({
         '.pb-safe': { 'padding-bottom': 'env(safe-area-inset-bottom, 0px)' },
         '.pt-safe': { 'padding-top': 'env(safe-area-inset-top, 0px)' },
+        '.px-safe': {
+          'padding-left': 'env(safe-area-inset-left, 0px)',
+          'padding-right': 'env(safe-area-inset-right, 0px)',
+        },
         '.pl-safe': { 'padding-left': 'env(safe-area-inset-left, 0px)' },
         '.pr-safe': { 'padding-right': 'env(safe-area-inset-right, 0px)' },
         '.mb-safe': { 'margin-bottom': 'env(safe-area-inset-bottom, 0px)' },

@@ -1,24 +1,26 @@
 /*
- * Matiks Solo — "Neon Arena" design tokens.
+ * Matiks Solo — High-Tech Dual Theme design tokens.
  *
  * Fonts: Inter for UI text, JetBrains Mono for every numeric readout.
- * Self-hosted via @fontsource packages for complete offline operation.
+ * Self-hosted Latin-only subsets via @fontsource for compact offline bundles.
  */
-@import '@fontsource/inter/400.css';
-@import '@fontsource/inter/500.css';
-@import '@fontsource/inter/600.css';
-@import '@fontsource/inter/700.css';
-@import '@fontsource/jetbrains-mono/400.css';
-@import '@fontsource/jetbrains-mono/500.css';
-@import '@fontsource/jetbrains-mono/600.css';
-@import '@fontsource/jetbrains-mono/700.css';
+@import '@fontsource/inter/latin-400.css';
+@import '@fontsource/inter/latin-500.css';
+@import '@fontsource/inter/latin-600.css';
+@import '@fontsource/inter/latin-700.css';
+@import '@fontsource/jetbrains-mono/latin-400.css';
+@import '@fontsource/jetbrains-mono/latin-500.css';
+@import '@fontsource/jetbrains-mono/latin-600.css';
+@import '@fontsource/jetbrains-mono/latin-700.css';
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
-  :root {
+  /* High-Tech Dark (default — Obsidian HUD + Cyber Emerald) */
+  :root,
+  [data-theme='dark'] {
     color-scheme: dark;
 
     /* Typography stacks with offline-safe fallbacks. */
@@ -27,17 +29,31 @@
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, 'Cascadia Mono', Menlo,
       Consolas, 'Liberation Mono', monospace;
 
-    /* Surfaces */
-    --bg-base: #121313;
-    --bg-card: #1c1e1d;
-    --bg-elevated: #222424;
-    --bg-keypad: #2a3032;
-    --bg-hud: #212c2b;
-    --border-subtle: #2b2e2d;
+    /* High-Tech Dual Theme core tokens */
+    --bg-base: #070B0E;
+    --bg-surface: #0E151B;
+    --bg-surface-2: #152028;
+    --border-subtle: #1E2E39;
+    --border-strong: #2B4252;
+    --text-primary: #F1F7FA;
+    --text-secondary: #93A8B8;
+    --text-muted: #7890A2;
+    --accent-primary: #10B981;
+    --accent-bright: #34D399;
+    --accent-tint: rgba(16, 185, 129, 0.14);
+    --accent-secondary: #22D3EE;
+    --status-success: #22C55E;
+    --status-error: #F43F5E;
+    --status-warn: #F59E0B;
+    --on-accent: #04130D;
 
-    /* Brand */
-    --brand-lime: #22c55e;
-    --brand-lime-bright: #74e384;
+    /* Backward-compatible legacy aliases */
+    --bg-card: var(--bg-surface);
+    --bg-elevated: var(--bg-surface-2);
+    --bg-keypad: var(--bg-surface-2);
+    --bg-hud: var(--bg-surface);
+    --brand-lime: #22C55E;
+    --brand-lime-bright: #74E384;
     --on-lime: #0a0a0a;
 
     /* Category accents */
@@ -52,16 +68,41 @@
     --status-streak: #f97316;
     --status-xp: #f59e0b;
     --status-pi: #34d399;
-    --status-error: #ef4444;
 
-    /* Text */
-    --text-primary: #ffffff;
-    --text-secondary: #8b949e;
-    --text-tertiary: #5c6669;
+    /* Text alias */
+    --text-tertiary: var(--text-muted);
+  }
+
+  /* High-Tech Light (Precision Ice Slate + Electric Cobalt) */
+  [data-theme='light'] {
+    color-scheme: light;
+
+    --bg-base: #F4F7FB;
+    --bg-surface: #FFFFFF;
+    --bg-surface-2: #EAF0F8;
+    --border-subtle: #D7E2F0;
+    --border-strong: #B8C9DF;
+    --text-primary: #0B1526;
+    --text-secondary: #475A74;
+    --text-muted: #52657F;
+    --accent-primary: #2563EB;
+    --accent-bright: #1D4ED8;
+    --accent-tint: rgba(37, 99, 235, 0.10);
+    --accent-secondary: #0EA5E9;
+    --status-success: #16A34A;
+    --status-error: #E11D48;
+    --status-warn: #D97706;
+    --on-accent: #FFFFFF;
+
+    /* Backward-compatible legacy aliases */
+    --bg-card: var(--bg-surface);
+    --bg-elevated: var(--bg-surface-2);
+    --bg-keypad: var(--bg-surface-2);
+    --bg-hud: var(--bg-surface);
+    --text-tertiary: var(--text-muted);
   }
 
   html {
-    /* Dark-only by design: no light theme is defined. */
     background-color: var(--bg-base);
     -webkit-text-size-adjust: 100%;
   }
@@ -76,6 +117,14 @@
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    overflow-x: hidden;
+  }
+
+  button,
+  a,
+  [role='button'],
+  [role='switch'] {
+    touch-action: manipulation;
   }
 
   /* Every numeric readout uses tabular figures so values don't jitter. */
@@ -96,8 +145,8 @@
   }
 
   ::selection {
-    background-color: var(--brand-lime);
-    color: var(--on-lime);
+    background-color: var(--accent-primary);
+    color: var(--on-accent);
   }
 
   /* Respect users who ask for less motion. */
@@ -120,21 +169,44 @@
   }
 
   .surface-card {
-    background-color: var(--bg-card);
+    background-color: var(--bg-surface);
     border: 1px solid var(--border-subtle);
     border-radius: 14px;
   }
 
   .surface-elevated {
-    background-color: var(--bg-elevated);
+    background-color: var(--bg-surface-2);
     border: 1px solid var(--border-subtle);
   }
 
   .surface-hud {
-    background-color: var(--bg-hud);
+    background-color: var(--bg-surface);
+    border-bottom: 1px solid var(--border-subtle);
   }
 
   .surface-keypad {
-    background-color: var(--bg-keypad);
+    background-color: var(--bg-surface-2);
+  }
+}
+
+@layer utilities {
+  .pt-safe {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .px-safe {
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+  .pl-safe {
+    padding-left: env(safe-area-inset-left, 0px);
+  }
+  .pr-safe {
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+  .mb-safe {
+    margin-bottom: env(safe-area-inset-bottom, 0px);
   }
 }

@@ -13,7 +13,12 @@ import { createLocalStore } from './localStore';
 
 export const store = createLocalStore();
 
-export type { MatiksSaveDataV2 as PersistedState } from './schema';
+export type {
+  MatiksSaveDataV2 as PersistedState,
+  ThemePreference,
+  ResolvedTheme,
+} from './schema';
+export { THEME_PREFERENCES, isThemePreference, resolveTheme } from './schema';
 export type { LoadOutcome, SaveOutcome, ImportOutcome, RawReadResult } from './localStore';
 
 export { sidecar, createSidecarStore, createEmptySidecar, clampDailyCompleted } from './sidecar';

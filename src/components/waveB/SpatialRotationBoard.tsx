@@ -65,7 +65,7 @@ function ShapeSvg({
   );
 }
 
-function SpatialReview({
+export function SpatialReview({
   correct,
   total,
   accuracy,
@@ -80,7 +80,7 @@ function SpatialReview({
     <div className="grid grid-cols-2 gap-2 rounded-card border border-subtle bg-elevated p-3 text-sm">
       <span className="text-text-secondary">Correct</span>
       <span className="text-right font-mono tabular-nums text-text-primary">{correct}/{total}</span>
-      <span className="text-text-secondary">Accuracy</span>
+      <span className="text-text-secondary">Session Accuracy</span>
       <span className="text-right font-mono tabular-nums text-text-primary">{Math.round(accuracy * 100)}%</span>
       <span className="text-text-secondary">Average response</span>
       <span className="text-right font-mono tabular-nums text-text-primary">{Math.round(avgLatencyMs)} ms</span>
@@ -134,8 +134,10 @@ export function SpatialRotationBoard({
       records,
       score: Math.round(result.accuracy * 100),
       accuracy: result.accuracy,
+      accuracyLabel: 'Session Accuracy',
       avgLatencyMs: Math.max(0, result.avgLatencyMs),
       medianLatencyMs: result.medianLatencyMs,
+      latencySampleCount: records.length,
       details: (
         <SpatialReview
           correct={records.filter((record) => record.correct).length}

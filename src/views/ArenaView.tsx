@@ -9,7 +9,7 @@
 import { useMemo, useState } from 'react';
 
 import { getGame, getSubTypesForGame, getTechnique } from '../domain/registry';
-import { getRatingEntry } from '../domain/elo';
+import { formatElo, getRatingEntry } from '../domain/elo';
 import { getCategorySkillState } from '../domain/adaptive';
 import { levelForXp } from '../domain/xp';
 import { SHIELD_CAP, isRepairOfferActive } from '../domain/streak';
@@ -192,7 +192,7 @@ export function ArenaView(props: ArenaViewProps) {
                 </div>
 
                 <dl className="space-y-1 text-xs">
-                  <Row label="Rating" value={String(tile.rating.rating)} />
+                  <Row label="Rating" value={formatElo(tile.rating.rating)} />
                   <Row label="Skill" value={`L${tile.skill.level}`} />
                   <Row
                     label="Accuracy"

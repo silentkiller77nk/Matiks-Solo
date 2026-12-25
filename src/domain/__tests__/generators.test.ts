@@ -244,6 +244,27 @@ describe('G01 mental_math_arena', () => {
     }
   });
 
+  it('stores every operand for mul_grid and division_round expressions', () => {
+    const rng = createRng('g01:operands');
+
+    for (const [subType, symbol] of [
+      ['mul_grid', '×'],
+      ['division_round', '÷'],
+    ] as const) {
+      for (let i = 0; i < 10; i += 1) {
+        const item = generateMathItem(rng, subType, { level: 5, index: i });
+        if (item.prompt.kind !== 'arithmetic_expression') {
+          throw new Error(`${subType} must emit an arithmetic_expression`);
+        }
+        expect(item.prompt.operands).toHaveLength(2);
+        const [left, right] = item.prompt.operands;
+        if (!left || !right) throw new Error('missing operand');
+        expect(right.operator).toBe(symbol);
+        expect(item.prompt.expression).toBe(`${left.value} ${symbol} ${right.value}`);
+      }
+    }
+  });
+
   it('keeps division exact by construction', () => {
     const rng = createRng('g01:division');
 

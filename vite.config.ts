@@ -10,8 +10,17 @@ export default defineConfig({
     reporters: ['default'],
     coverage: {
       provider: 'v8',
-      include: ['src/domain/**/*.ts', 'src/storage/**/*.ts'],
+      // Report every source file (not just those loaded) so uncovered
+      // modules surface in the report, per vitest coverage guidance.
+      include: ['src/**/*.{ts,tsx}'],
       exclude: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
+      // Enforce minimum coverage so regressions fail the run.
+      thresholds: {
+        lines: 80,
+        functions: 80,
+        branches: 80,
+        statements: 80,
+      },
     },
   },
 });

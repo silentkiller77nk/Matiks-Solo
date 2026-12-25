@@ -9,8 +9,10 @@
 import { useRef, useState } from 'react';
 
 import type { AppPreferences } from '../state/useAppStore';
+import type { ThemePreference } from '../storage/schema';
 import type { GameMode } from '../domain/types';
 
+import { MonitorIcon, MoonIcon, SunIcon } from '../components/icons';
 import { Button, Card, Modal, SectionTitle, Toggle } from '../components/ui';
 
 export interface SettingsViewProps {
@@ -27,6 +29,26 @@ const MODE_OPTIONS: ReadonlyArray<{ readonly id: GameMode; readonly label: strin
   { id: 'practice_bot', label: 'Practice Bot' },
 ];
 
+const THEME_OPTIONS: ReadonlyArray<{
+  readonly id: ThemePreference;
+  readonly label: string;
+}> = [
+  { id: 'dark', label: 'Dark' },
+  { id: 'light', label: 'Light' },
+  { id: 'system', label: 'System' },
+];
+
+function ThemeOptionIcon({ id }: { readonly id: ThemePreference }) {
+  switch (id) {
+    case 'dark':
+      return <MoonIcon className="h-4 w-4" />;
+    case 'light':
+      return <SunIcon className="h-4 w-4" />;
+    case 'system':
+      return <MonitorIcon className="h-4 w-4" />;
+  }
+}
+
 export function SettingsView({
   preferences,
   onSetPreferences,
@@ -38,6 +60,7 @@ export function SettingsView({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [toast, setToast] = useState<{ ok: boolean; message: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const activeTheme: ThemePreference = preferences.theme ?? 'dark';
 
   const handleExport = (): void => {
     try {
@@ -81,6 +104,46 @@ export function SettingsView({
     <div className="min-h-dvh bg-base pb-24 sm:pb-8 sm:pl-20">
       <div className="mx-auto w-full max-w-2xl space-y-5 px-4 py-5">
         <h1 className="text-xl font-bold text-text-primary">Settings</h1>
+
+        {/* --- Appearance -------------------------------------------- */}
+        <section>
+          <SectionTitle>Appearance</SectionTitle>
+          <Card>
+            <div className="mb-2 text-sm font-medium text-text-primary">Theme</div>
+            <div
+              className="inline-flex w-full gap-1 rounded-key border border-subtle bg-surface-2 p-1"
+              role="group"
+              aria-label="Appearance theme"
+            >
+              {THEME_OPTIONS.map((option) => {
+                const selected = activeTheme === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    onClick={() => onSetPreferences({ theme: option.id })}
+                    aria-pressed={selected}
+                    className={`inline-flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-key px-2 text-xs font-semibold transition-colors duration-fast focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                      selected
+                        ? 'bg-accent text-on-accent'
+                        : 'text-text-secondary hover:text-text-primary'
+                    }`}
+                  >
+                    <ThemeOptionIcon id={option.id} />
+                    <span>{option.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-1.5 text-xs text-text-muted">
+              {activeTheme === 'system'
+                ? 'Matches your device appearance setting.'
+                : activeTheme === 'light'
+                  ? 'Precision Ice Slate with Electric Cobalt accents.'
+                  : 'Obsidian HUD with Cyber Emerald accents.'}
+            </p>
+          </Card>
+        </section>
 
         {/* --- Preferences ------------------------------------------- */}
         <section>

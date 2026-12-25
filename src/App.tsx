@@ -21,6 +21,8 @@ import type { WaveBLaunchRequest } from './components/waveB/boardTypes';
 import { useAppStore } from './state/useAppStore';
 import { buildAttemptLogs, buildSessionLog } from './state/matchRecords';
 import type { RoundLatency } from './state/matchRecords';
+import { useDocumentTheme } from './state/themeEffect';
+import type { ThemePreference } from './storage/schema';
 
 import { WAVE_A_GAMES, buildDailyChallenge, buildDuelSession, buildWeaknessDrill } from './domain/sessionBuilder';
 import { WAVE_B_GAME_IDS } from './domain/waveB/types';
@@ -75,6 +77,45 @@ export default function App() {
   const reduceMotion = app.prefersReducedMotion;
   const soundOn = app.preferences.soundEnabled;
   const hapticsOn = app.preferences.hapticsEnabled;
+  const themePref: ThemePreference = app.preferences.theme ?? 'dark';
+
+  /* --- theme application (Dark / Light / System) -------------------- */
+  useDocumentTheme(themePref);
+
+  /* --- Android hardware back handler -------------------------------- */
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const onHardwareBack = (event: Event): void => {
+      if (event.defaultPrevented) return;
+
+      if (waveBRequest) {
+        event.preventDefault();
+        setWaveBRequest(null);
+        return;
+      }
+      if (request) {
+        event.preventDefault();
+        setRequest(null);
+        setResult(null);
+        return;
+      }
+      if (result) {
+        event.preventDefault();
+        setResult(null);
+        app.setView('arena');
+        return;
+      }
+      if (app.view !== 'arena') {
+        event.preventDefault();
+        app.setView('arena');
+      }
+      // On root tab ('arena'), leave event unprevented so Android calls moveTaskToBack(true).
+    };
+
+    window.addEventListener('matiks:hardware-back', onHardwareBack);
+    return () => window.removeEventListener('matiks:hardware-back', onHardwareBack);
+  }, [waveBRequest, request, result, app.view, app.setView]);
 
   /* --- starting a match -------------------------------------------- */
   const startMatch = useCallback(
@@ -197,6 +238,9 @@ export default function App() {
         else vibrateError();
       }
 
+      // Leave the live-duel branch atomically: `request` takes render priority
+      // over `result`, so clearing it is what actually reveals ResultScreen.
+      setRequest(null);
       setResult({ summary, flow });
     },
     [app, request, soundOn, hapticsOn],
@@ -435,7 +479,6 @@ function WaveBSessionFallback() {
       role="status"
       aria-label="Loading session"
       className="min-h-dvh bg-base text-text-primary"
-      style={{ backgroundColor: '#121313' }}
     >
       <div className="mx-auto w-full max-w-lg space-y-4 px-4 py-5">
         <div className="flex items-center justify-between gap-2">

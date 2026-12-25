@@ -9,6 +9,7 @@
  * a 360×640 viewport without scrolling — keypad included.
  */
 
+import { formatElo } from '../../domain/elo';
 import { NumericKeypad } from './NumericKeypad';
 import { ItemBoard } from './ItemBoard';
 import type { DuelControllerResult } from './useDuelController';
@@ -227,7 +228,7 @@ function MatchmakingPanel({
               BOT
             </span>
             <span className="font-medium text-text-primary">{botName}</span>
-            <span className="font-mono tabular-nums">· {botRating}</span>
+            <span className="font-mono tabular-nums">· {formatElo(botRating)}</span>
           </p>
         ) : (
           <p className="mt-2 text-sm text-text-secondary">Pairing you with a matched bot.</p>

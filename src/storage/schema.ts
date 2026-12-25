@@ -43,12 +43,30 @@ export interface EconomyState {
   readonly pi: number;
 }
 
+export type ThemePreference = 'dark' | 'light' | 'system';
+
+export type ResolvedTheme = 'dark' | 'light';
+
+export const THEME_PREFERENCES: readonly ThemePreference[] = ['dark', 'light', 'system'];
+
+export function isThemePreference(value: unknown): value is ThemePreference {
+  return value === 'dark' || value === 'light' || value === 'system';
+}
+
+export function resolveTheme(pref: ThemePreference, prefersLight: boolean): ResolvedTheme {
+  if (pref === 'light') return 'light';
+  if (pref === 'dark') return 'dark';
+  return prefersLight ? 'light' : 'dark';
+}
+
 export interface SettingsState {
   readonly soundEnabled: boolean;
   readonly hapticsEnabled: boolean;
   readonly reduceMotion: boolean;
   /** Preferred daily training target in minutes. */
   readonly dailyTargetMinutes: number;
+  /** UI theme preference; optional for backward compatibility with older v2 saves. */
+  readonly theme?: ThemePreference;
 }
 
 export interface LogState {
@@ -121,6 +139,7 @@ export function createEmptySaveData(nowIso: string = new Date().toISOString()): 
       hapticsEnabled: true,
       reduceMotion: false,
       dailyTargetMinutes: 20,
+      theme: 'dark',
     },
     updatedAt: nowIso,
   };
@@ -194,6 +213,7 @@ export function migrateV1ToV2(legacy: MatiksSaveDataV1, nowIso: string): MatiksS
       reduceMotion: legacySettings.reduceMotion ?? base.settings.reduceMotion,
       dailyTargetMinutes:
         legacySettings.dailyTargetMinutes ?? base.settings.dailyTargetMinutes,
+      theme: isThemePreference(legacySettings.theme) ? legacySettings.theme : 'dark',
     },
     updatedAt: typeof legacy.updatedAt === 'string' ? legacy.updatedAt : nowIso,
   };
@@ -362,6 +382,13 @@ export function validateSaveData(input: unknown): ValidationResult {
         found: typeof settings['dailyTargetMinutes'],
       });
     }
+    if (settings['theme'] !== undefined && !isThemePreference(settings['theme'])) {
+      errors.push({
+        code: 'BAD_TYPE',
+        path: 'settings.theme',
+        found: typeof settings['theme'],
+      });
+    }
   }
 
   if (errors.length > 0) return { ok: false, errors };
@@ -384,7 +411,15 @@ export function normalizeSaveData(
 
   if (record['schemaVersion'] === SCHEMA_VERSION) {
     const check = validateSaveData(input);
-    return check.ok ? check.data : null;
+    if (!check.ok) return null;
+    if (check.data.settings.theme !== undefined) return check.data;
+    return {
+      ...check.data,
+      settings: {
+        ...check.data.settings,
+        theme: 'dark',
+      },
+    };
   }
 
   if (isLegacyV1(record)) {

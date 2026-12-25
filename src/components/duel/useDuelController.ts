@@ -34,6 +34,7 @@ import {
   pushKey,
   readyRound,
   settleDuel,
+  startOfflineDuel,
   submitAnswer,
   submitBotAnswer,
   tick,
@@ -43,6 +44,9 @@ import type { DuelFlow, DuelView } from './duelFlow';
 
 /** Tick interval. Fast enough for a smooth countdown, cheap enough to idle. */
 const TICK_MS = 100;
+
+/** Stable default clock so effect dependencies never change between renders. */
+const defaultNow = (): number => Date.now();
 
 export interface UseDuelControllerOptions {
   readonly gameId: GameId;
@@ -78,16 +82,22 @@ export function useDuelController(options: UseDuelControllerOptions): DuelContro
     mode,
     items,
     ratings,
-    now = () => Date.now(),
+    now = defaultNow,
     matchmakingMs = MATCHMAKING_MS,
     loadingMs = LOADING_MS,
     feedbackMs = FEEDBACK_MS,
     onSettled,
   } = options;
 
-  const [flow, setFlow] = useState<DuelFlow>(() =>
-    createDuelFlow({ gameId, mode, items, ratings, nowMs: now() }),
-  );
+  const [flow, setFlow] = useState<DuelFlow>(() => {
+    const nowMs = now();
+    const initial = createDuelFlow({ gameId, mode, items, ratings, nowMs });
+    // The opponent is a local bot — enter active play immediately when the
+    // caller has not explicitly injected a matchmaking/loading delay.
+    return matchmakingMs <= 0 && loadingMs <= 0
+      ? startOfflineDuel(initial, nowMs)
+      : initial;
+  });
 
   /** Wall-clock ms at which the current round opened. */
   const roundOpenedAtRef = useRef<number>(0);
@@ -197,7 +207,10 @@ export function useDuelController(options: UseDuelControllerOptions): DuelContro
     setFlow((prev) => {
       if (prev.duel.phase !== 'ROUND_ACTIVE') return prev;
       if (projectDuel(prev).memorizing) return prev;
-      return submitAnswer(prev, prev.duel.items[prev.duel.roundIndex], now());
+      const item = prev.duel.items[prev.duel.roundIndex];
+      // Choice rounds submit through `choose`, never the keypad path.
+      if (item?.inputKind === 'choice') return prev;
+      return submitAnswer(prev, item, now());
     });
   }, [now]);
 
@@ -206,7 +219,9 @@ export function useDuelController(options: UseDuelControllerOptions): DuelContro
       if (cancelledRef.current) return;
       setFlow((prev) => {
         if (prev.duel.phase !== 'ROUND_ACTIVE') return prev;
-        return submitAnswer(chooseAnswer(prev, value), prev.duel.items[prev.duel.roundIndex], now());
+        const item = prev.duel.items[prev.duel.roundIndex];
+        if (!item || item.inputKind !== 'choice') return prev;
+        return submitAnswer(chooseAnswer(prev, value, item), item, now());
       });
     },
     [now],
