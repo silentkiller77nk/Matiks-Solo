@@ -22,7 +22,8 @@ import type { MatiksSaveDataV2, ThemePreference } from '../storage/schema';
 import { createEmptySaveData } from '../storage/schema';
 import type { RawReadResult, SidecarData, RatingSnapshot } from '../storage/store';
 import { toLocalDateKey } from '../domain/streak';
-import type { GameMode } from '../domain/types';
+import { appendFingerprints } from '../domain/questionUniqueness';
+import type { GameId, GameMode } from '../domain/types';
 import { applyWaveBSessionToSaveData, applyWaveCSessionToSaveData } from './waveBSettlement';
 import type {
   AppliedWaveBSession,
@@ -86,6 +87,12 @@ export interface AppStoreApi {
   recordRating: (snapshot: RatingSnapshot) => void;
   /** Record daily-challenge progress for today. */
   recordDailyProgress: (completed: number) => void;
+  /**
+   * Append played-question fingerprints to the bounded per-game ring buffer
+   * (Phase 5A). Refuses to write while storage is loading/corrupt, exactly
+   * like the Wave B/C settlement commits.
+   */
+  recordQuestionFingerprints: (gameId: GameId, fingerprints: readonly string[]) => boolean;
 
   exportJson: () => string;
   importJson: (json: string) => { ok: boolean; error?: string };
@@ -352,6 +359,25 @@ export function useAppStore(): AppStoreApi {
     setTelemetry(sidecar.load());
   }, []);
 
+  /**
+   * Fold new question fingerprints into the bounded per-game history through
+   * the same ref-based `commit()` path the rest of the hook uses, so the ring
+   * buffer can never exceed `QUESTION_HISTORY_LIMIT` entries per game and an
+   * unreadable (corrupt) document is never overwritten.
+   */
+  const recordQuestionFingerprints = useCallback<AppStoreApi['recordQuestionFingerprints']>(
+    (gameId, fingerprints) => {
+      if (statusRef.current !== 'ready') return false;
+      if (store.readRaw().kind === 'corrupt') return false;
+
+      return commit((prev) => ({
+        ...prev,
+        questionHistory: appendFingerprints(prev.questionHistory, gameId, fingerprints),
+      }));
+    },
+    [commit],
+  );
+
   /* --- export / import / reset ------------------------------------- */
   const exportJson = useCallback<AppStoreApi['exportJson']>(() => store.exportJson(), []);
 
@@ -431,6 +457,7 @@ export function useAppStore(): AppStoreApi {
     setDefaultMode,
     recordRating,
     recordDailyProgress,
+    recordQuestionFingerprints,
     exportJson,
     importJson,
     resetData,

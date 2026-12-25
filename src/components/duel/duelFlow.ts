@@ -11,8 +11,8 @@
  */
 
 import { createDuelState, duelReducer } from '../../domain/duelEngine';
-import type { DuelAction, DuelState } from '../../domain/duelEngine';
-import { simulateBotForMode } from '../../domain/botSimulator';
+import type { DuelAction, DuelSessionMode, DuelState } from '../../domain/duelEngine';
+import { effectiveBotRating, simulateBotAnswer, simulateBotForMode } from '../../domain/botSimulator';
 import type { BotAnswer, BotProfile } from '../../domain/botSimulator';
 import { getRatingEntry } from '../../domain/elo';
 import type { RatingTable } from '../../domain/elo';
@@ -21,9 +21,21 @@ import { isCorrectSequenceAnswer } from '../../domain/generators';
 import { getGame } from '../../domain/registry';
 import type { GeneratedItem } from '../../domain/generators';
 import type { CategoryId, GameId, GameMode } from '../../domain/types';
+import { createRng, seedFromString } from '../../domain/prng';
+import { fingerprintGeneratedItem } from '../../domain/questionUniqueness';
+import type { QuestionAttemptGenerator } from '../../domain/questionUniqueness';
+import { drawEndlessItem } from '../../domain/sessionBuilder';
+import type { SessionStoreState } from '../../domain/sessionBuilder';
+import { createInitialAdaptiveProfile } from '../../domain/adaptive';
+import { XP_AWARDS } from '../../domain/xp';
 
 import { digitIndexAt, isMemorizing, sequenceTimingFor } from './duelTiming';
 import type { SequenceTiming } from './duelTiming';
+
+export type { DuelSessionMode } from '../../domain/duelEngine';
+
+/** The only exhaustion reason an endless duel can report (Phase 5A). */
+export type DuelExhaustionCode = 'QUESTION_POOL_EXHAUSTED';
 
 /* ------------------------------------------------------------------ */
 /* Pacing                                                              */
@@ -103,6 +115,47 @@ export function buildBotRun(
 /* ------------------------------------------------------------------ */
 
 /**
+ * Endless generation config (Phase 5A).
+ *
+ * Every field is optional: production callers pass a `storeState` (for the
+ * adaptive base level) and the persisted `historyFingerprints`; tests may
+ * inject a finite `itemGenerator` to force `QUESTION_POOL_EXHAUSTED`.
+ */
+export interface EndlessDuelConfig {
+  /** Adaptive store slice used to derive generated levels. */
+  readonly storeState?: SessionStoreState;
+  /** Persisted per-game fingerprints to avoid repeating recent questions. */
+  readonly historyFingerprints?: readonly string[];
+  /** Per-draw attempt cap; clamped to `MAX_GENERATION_ATTEMPTS` by the domain. */
+  readonly maxAttempts?: number;
+  /** Generator override — a deterministic test seam for finite pools. */
+  readonly itemGenerator?: QuestionAttemptGenerator<GeneratedItem>;
+}
+
+/** Internal immutable runtime captured from `EndlessDuelConfig` at creation. */
+export interface EndlessDuelRuntime {
+  readonly storeState: SessionStoreState;
+  readonly historyFingerprints: readonly string[];
+  readonly maxAttempts?: number;
+  readonly itemGenerator?: QuestionAttemptGenerator<GeneratedItem>;
+}
+
+/** Fresh-player store slice: the documented default when none is supplied. */
+const FRESH_ENDLESS_STORE: SessionStoreState = {
+  adaptive: createInitialAdaptiveProfile(),
+  weakness: {},
+};
+
+function buildEndlessRuntime(config: EndlessDuelConfig | undefined): EndlessDuelRuntime {
+  return {
+    storeState: config?.storeState ?? FRESH_ENDLESS_STORE,
+    historyFingerprints: [...(config?.historyFingerprints ?? [])],
+    maxAttempts: config?.maxAttempts,
+    itemGenerator: config?.itemGenerator,
+  };
+}
+
+/**
  * Everything the controller owns. `duel` is the single authority for phase,
  * score, rounds and deadlines — nothing here duplicates it.
  */
@@ -117,6 +170,15 @@ export interface DuelFlow {
   readonly elapsedMs: number;
   /** Last submit timestamp, used for the debounce guard. */
   readonly lastSubmitAtMs: number | null;
+
+  /** Phase 5A: `'quick'` (the previous, unchanged behaviour) or `'endless'`. */
+  readonly sessionMode: DuelSessionMode;
+  /** Canonical fingerprints of every item played this session. */
+  readonly seenFingerprints: readonly string[];
+  /** Set once an endless run ends because no unique question remained. */
+  readonly exhaustionCode: DuelExhaustionCode | null;
+  /** Endless generation runtime; `null` for quick duels. */
+  readonly endless: EndlessDuelRuntime | null;
 }
 
 export interface CreateFlowInput {
@@ -126,12 +188,18 @@ export interface CreateFlowInput {
   readonly ratings: RatingTable;
   readonly nowMs: number;
   readonly seed?: number | string;
+  /** Phase 5A; defaults to `'quick'` so every existing caller is unchanged. */
+  readonly sessionMode?: DuelSessionMode;
+  /** Endless generation config; ignored unless `sessionMode: 'endless'`. */
+  readonly endless?: EndlessDuelConfig;
 }
 
 /** Create the initial flow in QUEUED, with the bot already simulated. */
 export function createDuelFlow(input: CreateFlowInput): DuelFlow {
   const seed =
     input.seed ?? `${input.gameId}:${input.mode}:${input.items[0]?.id ?? 'empty'}`;
+
+  const sessionMode: DuelSessionMode = input.sessionMode ?? 'quick';
 
   const { bot, answers } = buildBotRun(
     input.items,
@@ -151,12 +219,20 @@ export function createDuelFlow(input: CreateFlowInput): DuelFlow {
       opponentRating: bot.rating,
       nowMs: input.nowMs,
       seed,
+      sessionMode,
     }),
     bot,
     botAnswers: answers,
     input: '',
     elapsedMs: 0,
     lastSubmitAtMs: null,
+    sessionMode,
+    // Endless sessions seed the seen-set with the initial items so the very
+    // first drawn round can never repeat an opening question.
+    seenFingerprints:
+      sessionMode === 'endless' ? input.items.map((item) => fingerprintGeneratedItem(item)) : [],
+    exhaustionCode: null,
+    endless: sessionMode === 'endless' ? buildEndlessRuntime(input.endless) : null,
   };
 }
 
@@ -286,12 +362,80 @@ export function isBotAnswerDue(flow: DuelFlow, nowMs: number): boolean {
   return nowMs >= roundStart + answer.latencyMs;
 }
 
-/** ROUND_RESOLVED → next ROUND_ACTIVE, or → MATCH_ENDED on the last round. */
+/**
+ * ROUND_RESOLVED → next ROUND_ACTIVE, or → MATCH_ENDED on the last round.
+ *
+ * Quick duels: unchanged Phase 1 behaviour — the match ends at `roundCount`.
+ * Endless duels (Phase 5A): the next unique item is drawn on demand through
+ * `drawEndlessItem` (session + persisted fingerprints, category rotation) and
+ * appended via the reducer's `nextItem` payload; on `QUESTION_POOL_EXHAUSTED`
+ * the match ends cleanly with `exhaustionCode` set instead of hanging.
+ */
 export function nextRound(flow: DuelFlow, nowMs: number): DuelFlow {
+  if (flow.sessionMode === 'endless' && flow.duel.phase === 'ROUND_RESOLVED') {
+    return nextEndlessRound(flow, nowMs);
+  }
+
   const next = dispatchDuel(flow, { type: 'NEXT_ROUND', nowMs });
   // Never leak the previous round's buffer (numeric digits or a choice value)
   // into the next round's input state.
   return next === flow ? flow : { ...next, input: '' };
+}
+
+/** Endless variant of `nextRound`: draw → extend, or exhaust → end. */
+function nextEndlessRound(flow: DuelFlow, nowMs: number): DuelFlow {
+  const runtime = flow.endless;
+
+  if (runtime === null) {
+    // No generation config: end through the same legal transition rather
+    // than hanging in ROUND_RESOLVED.
+    const ended = dispatchDuel(flow, { type: 'NEXT_ROUND', nowMs });
+    return ended === flow ? flow : { ...ended, input: '' };
+  }
+
+  const duel = flow.duel;
+  const nextIndex = duel.roundIndex + 1;
+  const previousItem = duel.items[duel.roundIndex];
+  const roundSeed = seedFromString('endless-round', duel.matchId, nextIndex);
+
+  const draw = drawEndlessItem({
+    gameId: duel.gameId,
+    storeState: runtime.storeState,
+    seed: roundSeed,
+    roundIndex: nextIndex,
+    previousSubType: previousItem?.subType ?? null,
+    sessionSeenFingerprints: flow.seenFingerprints,
+    historyFingerprints: runtime.historyFingerprints,
+    maxAttempts: runtime.maxAttempts,
+    generator: runtime.itemGenerator,
+  });
+
+  if (draw.status === 'exhausted') {
+    // No unique question left: transition cleanly to MATCH_ENDED and flag the
+    // reason so the projection can show an honest terminal state.
+    const ended = dispatchDuel(flow, { type: 'NEXT_ROUND', nowMs });
+    return ended === flow
+      ? flow
+      : { ...ended, input: '', exhaustionCode: 'QUESTION_POOL_EXHAUSTED' };
+  }
+
+  const withItem = dispatchDuel(flow, { type: 'NEXT_ROUND', nowMs, nextItem: draw.item });
+  if (withItem === flow) return flow;
+
+  // One deterministic bot response per drawn round, mirroring the mode-aware
+  // softening `simulateBotForMode` applies to the pre-computed answers.
+  const botAnswer = simulateBotAnswer(
+    draw.item,
+    effectiveBotRating(flow.bot, duel.mode),
+    createRng(seedFromString('endless-bot', duel.matchId, nextIndex)),
+  );
+
+  return {
+    ...withItem,
+    input: '',
+    botAnswers: [...flow.botAnswers, botAnswer],
+    seenFingerprints: [...flow.seenFingerprints, draw.fingerprint],
+  };
 }
 
 /** MATCH_ENDED → SETTLED. */
@@ -344,6 +488,11 @@ export interface DuelView {
   readonly botScore: number;
   readonly roundIndex: number;
   readonly roundCount: number;
+
+  /** Phase 5A: true for endless duels — never show a fixed denominator then. */
+  readonly isEndless: boolean;
+  /** Phase 5A: set once an endless run ends from question-pool exhaustion. */
+  readonly exhaustionCode: DuelExhaustionCode | null;
 
   /** Milliseconds left before the deadline; 0 when the round is not live. */
   readonly remainingMs: number;
@@ -412,6 +561,8 @@ export function projectDuel(flow: DuelFlow): DuelView {
     botScore,
     roundIndex: duel.roundIndex,
     roundCount: duel.roundCount,
+    isEndless: duel.sessionMode === 'endless',
+    exhaustionCode: flow.exhaustionCode,
     remainingMs,
     urgent: live && remainingMs > 0 && remainingMs <= URGENT_MS,
     revealedDigitIndex,
@@ -432,4 +583,110 @@ export function projectDuel(flow: DuelFlow): DuelView {
 function revealIndexFor(flow: DuelFlow, timing: SequenceTiming, live: boolean): number {
   if (!timing.isSequence || !live) return -1;
   return digitIndexAt(flow.elapsedMs, timing);
+}
+
+/* ------------------------------------------------------------------ */
+/* Endless settlement (Phase 5A)                                       */
+/* ------------------------------------------------------------------ */
+
+/** Zero-value Elo contract for endless duels: K = 0, delta = 0, never rated. */
+export interface EndlessDuelSummary {
+  readonly sessionMode: 'endless';
+  readonly outcome: 'win' | 'loss' | 'draw';
+  readonly playerScore: number;
+  readonly opponentScore: number;
+
+  /** Rounds fully resolved (a mid-round exit does not count the open round). */
+  readonly roundsPlayed: number;
+  readonly correctCount: number;
+  /** `correctCount / roundsPlayed`; 0 (never NaN) when no round completed. */
+  readonly accuracy: number;
+  /** Mean submitted latency across completed rounds; 0 when nothing was submitted. */
+  readonly meanLatencyMs: number;
+  /** `endedAt − startedAt`, clamped to ≥ 0; 0 when the duel never started. */
+  readonly durationMs: number;
+
+  /** XP for every correct answer (`XP_AWARDS.correct`); 0 when none completed. */
+  readonly xpGained: number;
+
+  /** Always false: endless never touches the ranked ladder. */
+  readonly rated: false;
+  readonly kFactor: 0;
+  readonly ratingDelta: 0;
+
+  readonly exhaustionCode: DuelExhaustionCode | null;
+  /** Canonical fingerprints of every item shown or drawn this session. */
+  readonly sessionFingerprints: readonly string[];
+}
+
+export interface EndlessDuelFinishResult {
+  /** The flow in its terminal SETTLED state. */
+  readonly flow: DuelFlow;
+  readonly summary: EndlessDuelSummary;
+}
+
+/**
+ * Finish an endless duel: end any live or just-resolved round, settle the
+ * match through the same legal transitions the quick path uses, and derive a
+ * safe, honest summary.
+ *
+ *   0 completed rounds  → zero scores, accuracy 0 (not NaN), latency 0,
+ *                         XP 0, Elo unchanged (K = 0, delta = 0).
+ *   ≥ 1 completed round → honest stats and per-correct XP; Elo STILL
+ *                         unchanged (K = 0, delta = 0), preserving ranked
+ *                         Quick Duel integrity.
+ *
+ * An active/resolved/ended flow always lands in the terminal SETTLED phase;
+ * a flow that never reached a live round has no legal transition to
+ * MATCH_ENDED, so it is returned unchanged alongside the safe zero summary.
+ *
+ * Pure: never dispatches illegal transitions, never throws, never reads a
+ * clock — `nowMs` is supplied by the caller.
+ */
+export function finishEndlessDuel(flow: DuelFlow, nowMs: number): EndlessDuelFinishResult {
+  // End any live or resolved round, then settle — MATCH_ENDED is reachable
+  // from both, and SETTLE from MATCH_ENDED, so the flow always lands terminal.
+  let next = flow;
+  if (next.duel.phase === 'ROUND_ACTIVE' || next.duel.phase === 'ROUND_RESOLVED') {
+    next = dispatchDuel(next, { type: 'END_MATCH', nowMs });
+  }
+  if (next.duel.phase === 'MATCH_ENDED') {
+    next = dispatchDuel(next, { type: 'SETTLE', nowMs });
+  }
+
+  const duel = next.duel;
+  const roundsPlayed = duel.rounds.length;
+  const correctCount = duel.rounds.filter((round) => round.playerScored).length;
+  const playerScore = duel.scores[duel.playerId] ?? 0;
+  const opponentScore = duel.scores[duel.opponentId] ?? 0;
+
+  const latencies: number[] = [];
+  for (const round of duel.rounds) {
+    if (round.playerLatencyMs !== null) latencies.push(round.playerLatencyMs);
+  }
+  const meanLatencyMs =
+    latencies.length > 0
+      ? Math.round(latencies.reduce((sum, value) => sum + value, 0) / latencies.length)
+      : 0;
+
+  const summary: EndlessDuelSummary = {
+    sessionMode: 'endless',
+    outcome:
+      playerScore > opponentScore ? 'win' : playerScore < opponentScore ? 'loss' : 'draw',
+    playerScore,
+    opponentScore,
+    roundsPlayed,
+    correctCount,
+    accuracy: roundsPlayed > 0 ? correctCount / roundsPlayed : 0,
+    meanLatencyMs,
+    durationMs: Math.max(0, (duel.endedAtMs ?? nowMs) - (duel.startedAtMs ?? nowMs)),
+    xpGained: correctCount * XP_AWARDS.correct,
+    rated: false,
+    kFactor: 0,
+    ratingDelta: 0,
+    exhaustionCode: next.exhaustionCode,
+    sessionFingerprints: next.seenFingerprints,
+  };
+
+  return { flow: next, summary };
 }

@@ -80,6 +80,7 @@ describe('no focusable text input in the duel surface', () => {
           choose: NOOP,
           clear: NOOP,
           cancel: NOOP,
+          finishEndless: () => null,
         }}
         onCancel={NOOP}
         reduceMotion

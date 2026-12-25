@@ -26,6 +26,7 @@ import {
   chooseAnswer,
   clearInput,
   createDuelFlow,
+  finishEndlessDuel,
   foundMatch,
   isBotAnswerDue,
   nextRound,
@@ -40,7 +41,14 @@ import {
   tick,
   timeoutRound,
 } from './duelFlow';
-import type { DuelFlow, DuelView } from './duelFlow';
+import type {
+  DuelFlow,
+  DuelSessionMode,
+  DuelView,
+  EndlessDuelConfig,
+  EndlessDuelFinishResult,
+  EndlessDuelSummary,
+} from './duelFlow';
 
 /** Tick interval. Fast enough for a smooth countdown, cheap enough to idle. */
 const TICK_MS = 100;
@@ -60,6 +68,12 @@ export interface UseDuelControllerOptions {
   readonly feedbackMs?: number;
   /** Called once the match has settled, with the final flow. */
   readonly onSettled?: (flow: DuelFlow) => void;
+  /** Phase 5A; defaults to `'quick'` so existing callers are unchanged. */
+  readonly sessionMode?: DuelSessionMode;
+  /** Endless generation config; ignored unless `sessionMode: 'endless'`. */
+  readonly endless?: EndlessDuelConfig;
+  /** Phase 5A: called when an endless run is finished via `finishEndless`. */
+  readonly onEndlessFinished?: (result: EndlessDuelFinishResult) => void;
 }
 
 export interface DuelControllerResult {
@@ -70,6 +84,13 @@ export interface DuelControllerResult {
   choose: (value: string) => void;
   clear: () => void;
   cancel: () => void;
+  /**
+   * Phase 5A (endless only): end and settle the run NOW — pausing/exiting an
+   * endless duel settles every completed round cleanly. Cancels all timers,
+   * suppresses the auto-settle path, and reports the safe summary. Returns
+   * `null` for quick duels or when the run is already over/cancelled.
+   */
+  finishEndless: () => EndlessDuelFinishResult | null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -87,11 +108,14 @@ export function useDuelController(options: UseDuelControllerOptions): DuelContro
     loadingMs = LOADING_MS,
     feedbackMs = FEEDBACK_MS,
     onSettled,
+    sessionMode,
+    endless,
+    onEndlessFinished,
   } = options;
 
   const [flow, setFlow] = useState<DuelFlow>(() => {
     const nowMs = now();
-    const initial = createDuelFlow({ gameId, mode, items, ratings, nowMs });
+    const initial = createDuelFlow({ gameId, mode, items, ratings, nowMs, sessionMode, endless });
     // The opponent is a local bot — enter active play immediately when the
     // caller has not explicitly injected a matchmaking/loading delay.
     return matchmakingMs <= 0 && loadingMs <= 0
@@ -236,6 +260,28 @@ export function useDuelController(options: UseDuelControllerOptions): DuelContro
     cancelledRef.current = true;
   }, []);
 
+  /**
+   * Phase 5A: finish an endless run on demand (pause/exit). Cancels every
+   * timer and the auto-settle scheduler — this path owns settlement — then
+   * hands the caller the pure `finishEndlessDuel` result. No-op for quick
+   * duels, which keep the exact previous behaviour.
+   */
+  const handleFinishEndless = useCallback((): EndlessDuelFinishResult | null => {
+    if (flow.duel.sessionMode !== 'endless') return null;
+    if (cancelledRef.current) return null;
+    if (flow.duel.phase === 'SETTLED') return null;
+
+    // Stop the clock effects and the MATCH_ENDED auto-settle: finishing here
+    // must not double-settle or fire `onSettled` afterwards.
+    cancelledRef.current = true;
+    settledRef.current = true;
+
+    const result = finishEndlessDuel(flow, now());
+    setFlow(result.flow);
+    onEndlessFinished?.(result);
+    return result;
+  }, [flow, now, onEndlessFinished]);
+
   /* --- physical keyboard (desktop testing) -------------------------- */
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
@@ -287,8 +333,9 @@ export function useDuelController(options: UseDuelControllerOptions): DuelContro
     choose: handleChoose,
     clear: handleClear,
     cancel: handleCancel,
+    finishEndless: handleFinishEndless,
   };
 }
 
-export { chooseAnswer, clearInput };
-export type { DuelFlow, DuelView };
+export { chooseAnswer, clearInput, finishEndlessDuel };
+export type { DuelFlow, DuelView, EndlessDuelFinishResult, EndlessDuelSummary };

@@ -5,16 +5,20 @@
  * actual localStorage access lives in `localStore.ts`.
  */
 
-import { CATEGORY_IDS } from '../domain/types';
-import type { AttemptLog, CategoryId, DateKey, SessionLog } from '../domain/types';
+import { CATEGORY_IDS, GAME_IDS } from '../domain/types';
+import type { AttemptLog, CategoryId, DateKey, GameId, SessionLog } from '../domain/types';
 import { createInitialRatingTable } from '../domain/elo';
-import type { RatingTable } from '../domain/elo';
+import type { RatingEntry, RatingTable } from '../domain/elo';
 import { createInitialAdaptiveProfile } from '../domain/adaptive';
 import type { AdaptiveProfile } from '../domain/adaptive';
 import { createInitialStreakState } from '../domain/streak';
 import type { StreakState } from '../domain/streak';
 import type { WeaknessTable } from '../domain/weakness';
 import type { ScheduleDay } from '../domain/schedule';
+import { QUESTION_HISTORY_LIMIT, appendFingerprints } from '../domain/questionUniqueness';
+import type { QuestionHistory } from '../domain/questionUniqueness';
+
+export type { QuestionHistory } from '../domain/questionUniqueness';
 
 /* ------------------------------------------------------------------ */
 /* Version                                                             */
@@ -87,6 +91,12 @@ export interface MatiksSaveDataV2 {
   readonly schedule: Readonly<Record<DateKey, ScheduleDay>>;
   readonly logs: LogState;
   readonly settings: SettingsState;
+  /**
+   * Bounded per-game ring buffer of recently played question fingerprints
+   * (Phase 5A). Optional so older v2 documents without it remain valid;
+   * hydration always materialises it as `{}` when absent.
+   */
+  readonly questionHistory?: QuestionHistory;
   /** ISO timestamp of the last successful write. */
   readonly updatedAt: string;
 }
@@ -141,6 +151,7 @@ export function createEmptySaveData(nowIso: string = new Date().toISOString()): 
       dailyTargetMinutes: 20,
       theme: 'dark',
     },
+    questionHistory: {},
     updatedAt: nowIso,
   };
 }
@@ -252,10 +263,48 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 /**
+ * Sanitise an arbitrary `questionHistory` value into a bounded, well-typed
+ * history (Phase 5A).
+ *
+ * Used on the load path BEFORE validation, so a legacy document carrying a
+ * malformed history hydrates to a clean bounded history instead of failing
+ * validation and triggering corrupt-storage recovery. Unknown game keys,
+ * non-array values and non-string entries are dropped; every surviving list
+ * is de-duplicated and capped at {@link QUESTION_HISTORY_LIMIT} newest-first
+ * by the same domain ring buffer the store action uses.
+ */
+export function sanitizeQuestionHistory(value: unknown): QuestionHistory {
+  if (!isPlainObject(value)) return {};
+
+  const out: Partial<Record<GameId, readonly string[]>> = {};
+  for (const gameId of GAME_IDS) {
+    const list = value[gameId];
+    if (!Array.isArray(list)) continue;
+
+    const entries: string[] = [];
+    for (const entry of list) {
+      if (typeof entry === 'string' && entry.length > 0) entries.push(entry);
+    }
+
+    const bounded = appendFingerprints({}, gameId, entries);
+    const boundedList = bounded[gameId];
+    if (boundedList !== undefined) out[gameId] = boundedList;
+  }
+  return out;
+}
+
+/**
  * Deeply validate a v2 document.
  *
  * Any structural problem is reported rather than thrown, so the store can
  * fall back to a safe default instead of corrupting the player's data.
+ *
+ * On success the document is REBUILT field-by-field from the validated
+ * values (Phase 5A): sections the validator has always checked are
+ * constructed from their checked parts, and sections it has never checked
+ * (adaptive internals, weakness, schedule, streak repair offer, log rows,
+ * `updatedAt`) are carried through unchanged — exactly the semantics the
+ * previous whole-document cast had, minus the cast.
  */
 export function validateSaveData(input: unknown): ValidationResult {
   const errors: ValidationError[] = [];
@@ -271,17 +320,23 @@ export function validateSaveData(input: unknown): ValidationResult {
 
   /* --- profile ---------------------------------------------------- */
   const profile = input['profile'];
+  let displayName: string | null = null;
+  let createdAt: string | null = null;
   if (!isPlainObject(profile)) {
     errors.push({ code: 'MISSING_FIELD', path: 'profile' });
   } else {
-    if (typeof profile['displayName'] !== 'string') {
+    if (typeof profile['displayName'] === 'string') {
+      displayName = profile['displayName'];
+    } else {
       errors.push({
         code: 'BAD_TYPE',
         path: 'profile.displayName',
         found: typeof profile['displayName'],
       });
     }
-    if (typeof profile['createdAt'] !== 'string') {
+    if (typeof profile['createdAt'] === 'string') {
+      createdAt = profile['createdAt'];
+    } else {
       errors.push({
         code: 'BAD_TYPE',
         path: 'profile.createdAt',
@@ -292,36 +347,63 @@ export function validateSaveData(input: unknown): ValidationResult {
 
   /* --- economy ---------------------------------------------------- */
   const economy = input['economy'];
+  let economyXp: number | null = null;
+  let economyPi: number | null = null;
   if (!isPlainObject(economy)) {
     errors.push({ code: 'MISSING_FIELD', path: 'economy' });
   } else {
-    for (const key of ['xp', 'pi'] as const) {
-      const value = economy[key];
-      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
-        errors.push({ code: 'OUT_OF_RANGE', path: `economy.${key}` });
-      }
+    const xp = economy['xp'];
+    if (typeof xp === 'number' && Number.isFinite(xp) && xp >= 0) {
+      economyXp = xp;
+    } else {
+      errors.push({ code: 'OUT_OF_RANGE', path: 'economy.xp' });
+    }
+    const pi = economy['pi'];
+    if (typeof pi === 'number' && Number.isFinite(pi) && pi >= 0) {
+      economyPi = pi;
+    } else {
+      errors.push({ code: 'OUT_OF_RANGE', path: 'economy.pi' });
     }
   }
 
   /* --- streak ----------------------------------------------------- */
   const streak = input['streak'];
+  let streakCurrent: number | null = null;
+  let streakBest: number | null = null;
+  let streakShields: number | null = null;
+  let streakLastActiveDate: string | null = null;
   if (!isPlainObject(streak)) {
     errors.push({ code: 'MISSING_FIELD', path: 'streak' });
   } else {
-    for (const key of ['current', 'best', 'shields'] as const) {
-      const value = streak[key];
-      if (typeof value !== 'number' || !Number.isFinite(value)) {
-        errors.push({ code: 'BAD_TYPE', path: `streak.${key}`, found: typeof value });
-      }
+    const current = streak['current'];
+    if (typeof current === 'number' && Number.isFinite(current)) {
+      streakCurrent = current;
+    } else {
+      errors.push({ code: 'BAD_TYPE', path: 'streak.current', found: typeof current });
+    }
+    const best = streak['best'];
+    if (typeof best === 'number' && Number.isFinite(best)) {
+      streakBest = best;
+    } else {
+      errors.push({ code: 'BAD_TYPE', path: 'streak.best', found: typeof best });
+    }
+    const shields = streak['shields'];
+    if (typeof shields === 'number' && Number.isFinite(shields)) {
+      streakShields = shields;
+    } else {
+      errors.push({ code: 'BAD_TYPE', path: 'streak.shields', found: typeof shields });
     }
     const last = streak['lastActiveDate'];
-    if (last !== null && typeof last !== 'string') {
+    if (last === null || typeof last === 'string') {
+      streakLastActiveDate = last;
+    } else {
       errors.push({ code: 'BAD_TYPE', path: 'streak.lastActiveDate', found: typeof last });
     }
   }
 
   /* --- ratings ---------------------------------------------------- */
   const ratings = input['ratings'];
+  const ratingEntries: Partial<Record<CategoryId, RatingEntry>> = {};
   if (!isPlainObject(ratings)) {
     errors.push({ code: 'MISSING_FIELD', path: 'ratings' });
   } else {
@@ -332,16 +414,21 @@ export function validateSaveData(input: unknown): ValidationResult {
         continue;
       }
       const rating = entry['rating'];
-      if (typeof rating !== 'number' || !Number.isFinite(rating)) {
+      const games = entry['gamesPlayed'];
+      const ratingOk = typeof rating === 'number' && Number.isFinite(rating);
+      const gamesOk = typeof games === 'number' && Number.isFinite(games);
+      if (!ratingOk) {
         errors.push({ code: 'BAD_TYPE', path: `ratings.${id}.rating`, found: typeof rating });
       }
-      const games = entry['gamesPlayed'];
-      if (typeof games !== 'number' || !Number.isFinite(games)) {
+      if (!gamesOk) {
         errors.push({
           code: 'BAD_TYPE',
           path: `ratings.${id}.gamesPlayed`,
           found: typeof games,
         });
+      }
+      if (ratingOk && gamesOk) {
+        ratingEntries[id] = { rating, gamesPlayed: games };
       }
     }
   }
@@ -354,47 +441,167 @@ export function validateSaveData(input: unknown): ValidationResult {
 
   /* --- logs ------------------------------------------------------- */
   const logs = input['logs'];
+  let logAttempts: readonly AttemptLog[] | null = null;
+  let logSessions: readonly SessionLog[] | null = null;
   if (!isPlainObject(logs)) {
     errors.push({ code: 'MISSING_FIELD', path: 'logs' });
   } else {
-    if (!Array.isArray(logs['attempts'])) {
+    if (Array.isArray(logs['attempts'])) {
+      logAttempts = logs['attempts'];
+    } else {
       errors.push({ code: 'BAD_TYPE', path: 'logs.attempts', found: typeof logs['attempts'] });
     }
-    if (!Array.isArray(logs['sessions'])) {
+    if (Array.isArray(logs['sessions'])) {
+      logSessions = logs['sessions'];
+    } else {
       errors.push({ code: 'BAD_TYPE', path: 'logs.sessions', found: typeof logs['sessions'] });
     }
   }
 
   /* --- settings --------------------------------------------------- */
   const settings = input['settings'];
+  let soundEnabled: boolean | null = null;
+  let hapticsEnabled: boolean | null = null;
+  let reduceMotion: boolean | null = null;
+  let dailyTargetMinutes: number | null = null;
+  let theme: ThemePreference | null = null;
   if (!isPlainObject(settings)) {
     errors.push({ code: 'MISSING_FIELD', path: 'settings' });
   } else {
     for (const key of ['soundEnabled', 'hapticsEnabled', 'reduceMotion'] as const) {
-      if (typeof settings[key] !== 'boolean') {
-        errors.push({ code: 'BAD_TYPE', path: `settings.${key}`, found: typeof settings[key] });
+      const value = settings[key];
+      if (typeof value === 'boolean') {
+        if (key === 'soundEnabled') soundEnabled = value;
+        else if (key === 'hapticsEnabled') hapticsEnabled = value;
+        else reduceMotion = value;
+      } else {
+        errors.push({ code: 'BAD_TYPE', path: `settings.${key}`, found: typeof value });
       }
     }
-    if (typeof settings['dailyTargetMinutes'] !== 'number') {
+    const minutes = settings['dailyTargetMinutes'];
+    if (typeof minutes === 'number') {
+      dailyTargetMinutes = minutes;
+    } else {
       errors.push({
         code: 'BAD_TYPE',
         path: 'settings.dailyTargetMinutes',
-        found: typeof settings['dailyTargetMinutes'],
+        found: typeof minutes,
       });
     }
-    if (settings['theme'] !== undefined && !isThemePreference(settings['theme'])) {
+    const themeValue = settings['theme'];
+    if (themeValue === undefined) {
+      // Optional: absent is valid (legacy v2 documents).
+    } else if (isThemePreference(themeValue)) {
+      theme = themeValue;
+    } else {
       errors.push({
         code: 'BAD_TYPE',
         path: 'settings.theme',
-        found: typeof settings['theme'],
+        found: typeof themeValue,
       });
+    }
+  }
+
+  /* --- questionHistory (Phase 5A) ---------------------------------- */
+  const historyInput = input['questionHistory'];
+  let questionHistory: QuestionHistory = {};
+  if (historyInput !== undefined) {
+    if (!isPlainObject(historyInput)) {
+      errors.push({ code: 'BAD_TYPE', path: 'questionHistory', found: typeof historyInput });
+    } else {
+      const validated: Partial<Record<GameId, readonly string[]>> = {};
+      for (const key of Object.keys(historyInput)) {
+        const gameId = GAME_IDS.find((id) => id === key);
+        if (gameId === undefined) {
+          errors.push({ code: 'BAD_TYPE', path: `questionHistory.${key}`, found: 'unknown game id' });
+          continue;
+        }
+        const list = historyInput[key];
+        if (!Array.isArray(list)) {
+          errors.push({ code: 'BAD_TYPE', path: `questionHistory.${gameId}`, found: typeof list });
+          continue;
+        }
+        const entries: string[] = [];
+        let invalidEntry = false;
+        for (const entry of list) {
+          if (typeof entry !== 'string' || entry.length === 0) {
+            invalidEntry = true;
+            break;
+          }
+          entries.push(entry);
+        }
+        if (invalidEntry) {
+          errors.push({
+            code: 'BAD_TYPE',
+            path: `questionHistory.${gameId}`,
+            found: 'non-string entry',
+          });
+          continue;
+        }
+        if (entries.length > QUESTION_HISTORY_LIMIT) {
+          errors.push({ code: 'OUT_OF_RANGE', path: `questionHistory.${gameId}` });
+          continue;
+        }
+        validated[gameId] = entries;
+      }
+      questionHistory = validated;
     }
   }
 
   if (errors.length > 0) return { ok: false, errors };
 
-  // Structural checks passed — the object is shaped like a v2 document.
-  return { ok: true, data: input as unknown as MatiksSaveDataV2 };
+  /* --- assemble ---------------------------------------------------- */
+  // Unreachable fallbacks (`??`) satisfy the compiler; validation above has
+  // already guaranteed every checked value is present.
+  const ratingsOut: Record<CategoryId, RatingEntry> = { ...createInitialRatingTable() };
+  for (const id of CATEGORY_IDS) {
+    const entry = ratingEntries[id];
+    if (entry !== undefined) ratingsOut[id] = entry;
+  }
+
+  const data: MatiksSaveDataV2 = {
+    schemaVersion: SCHEMA_VERSION,
+    profile: {
+      displayName: displayName ?? '',
+      createdAt: createdAt ?? '',
+    },
+    economy: {
+      xp: economyXp ?? 0,
+      pi: economyPi ?? 0,
+    },
+    streak: {
+      current: streakCurrent ?? 0,
+      best: streakBest ?? 0,
+      shields: streakShields ?? 0,
+      lastActiveDate: streakLastActiveDate,
+      // Never validated before; carried through unchanged.
+      repairOffer: (isPlainObject(streak) ? streak['repairOffer'] : null) as StreakState['repairOffer'],
+    },
+    ratings: ratingsOut,
+    // Adaptive content beyond the categories object was never validated;
+    // the original value is carried through unchanged (asserted straight from
+    // the untyped input, exactly like weakness/schedule/updatedAt below).
+    adaptive: input['adaptive'] as AdaptiveProfile,
+    // Neither weakness nor schedule has ever been validated; carried as-is.
+    weakness: input['weakness'] as WeaknessTable,
+    schedule: input['schedule'] as Readonly<Record<DateKey, ScheduleDay>>,
+    logs: {
+      attempts: logAttempts ?? [],
+      sessions: logSessions ?? [],
+    },
+    settings: {
+      soundEnabled: soundEnabled ?? false,
+      hapticsEnabled: hapticsEnabled ?? false,
+      reduceMotion: reduceMotion ?? false,
+      dailyTargetMinutes: dailyTargetMinutes ?? 0,
+      ...(theme !== null ? { theme } : {}),
+    },
+    questionHistory,
+    // Never validated before; carried through unchanged.
+    updatedAt: input['updatedAt'] as string,
+  };
+
+  return { ok: true, data };
 }
 
 /**
@@ -410,7 +617,16 @@ export function normalizeSaveData(
   const record = input as Record<string, unknown>;
 
   if (record['schemaVersion'] === SCHEMA_VERSION) {
-    const check = validateSaveData(input);
+    // Phase 5A: sanitise the question history BEFORE validating, so a legacy
+    // document with a malformed history hydrates to a clean bounded history
+    // and NEVER triggers corrupt-storage recovery. An absent history
+    // sanitises to `{}`, which validation then materialises on the document.
+    const candidate: Record<string, unknown> = {
+      ...record,
+      questionHistory: sanitizeQuestionHistory(record['questionHistory']),
+    };
+
+    const check = validateSaveData(candidate);
     if (!check.ok) return null;
     if (check.data.settings.theme !== undefined) return check.data;
     return {

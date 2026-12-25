@@ -17,6 +17,7 @@ export type {
   MatiksSaveDataV2 as PersistedState,
   ThemePreference,
   ResolvedTheme,
+  QuestionHistory,
 } from './schema';
 export { THEME_PREFERENCES, isThemePreference, resolveTheme } from './schema';
 export type { LoadOutcome, SaveOutcome, ImportOutcome, RawReadResult } from './localStore';

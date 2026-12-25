@@ -101,6 +101,7 @@ describe('Phase 4 safe-area & gameplay shells', () => {
           choose: NOOP,
           clear: NOOP,
           cancel: NOOP,
+          finishEndless: () => null,
         }}
         onCancel={NOOP}
         reduceMotion

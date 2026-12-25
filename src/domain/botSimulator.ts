@@ -243,6 +243,17 @@ export function simulateBotSession(
 }
 
 /**
+ * The rating a bot actually plays at for a given mode.
+ *
+ * Practice bots are deliberately weaker than ranked ones (85% of profile
+ * rating), so practice feels forgiving without changing the ranked ladder's
+ * integrity. Phase 5A endless duels reuse this for their per-round answers.
+ */
+export function effectiveBotRating(bot: BotProfile, mode: GameMode): number {
+  return mode === 'practice_bot' ? Math.round(bot.rating * 0.85) : bot.rating;
+}
+
+/**
  * Convenience: build a profile and simulate its answers in one step.
  *
  * Practice bots are deliberately weaker than ranked ones, so practice feels
@@ -255,8 +266,5 @@ export function simulateBotForMode(
   seed: number | string,
 ): { bot: BotProfile; answers: readonly BotAnswer[] } {
   const bot = createBotProfile(playerRating, seed);
-  const effectiveRating =
-    mode === 'practice_bot' ? Math.round(bot.rating * 0.85) : bot.rating;
-
-  return { bot, answers: simulateBotSession(items, effectiveRating, seed) };
+  return { bot, answers: simulateBotSession(items, effectiveBotRating(bot, mode), seed) };
 }

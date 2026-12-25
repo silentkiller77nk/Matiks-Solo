@@ -42,6 +42,20 @@ export const DUEL_PHASES = [
 
 export type DuelPhase = (typeof DUEL_PHASES)[number];
 
+/**
+ * Phase 5A session modes.
+ *
+ *   `quick`   fixed `roundCount` duel — the ONLY mode that existed before
+ *             Phase 5A, and the default so every existing caller and test is
+ *             byte-identical.
+ *   `endless` no fixed round limit: `NEXT_ROUND` extends the item list with
+ *             a freshly drawn unique item (supplied by the flow layer) and
+ *             the match only ends on `END_MATCH` or pool exhaustion.
+ */
+export type DuelSessionMode = 'quick' | 'endless';
+
+export const DUEL_SESSION_MODES: readonly DuelSessionMode[] = ['quick', 'endless'];
+
 /** Legal transitions, used both by the reducer and by the tests. */
 export const DUEL_TRANSITIONS: Readonly<Record<DuelPhase, readonly DuelPhase[]>> = {
   QUEUED: ['FOUND'],
@@ -89,6 +103,9 @@ export interface ResolvedRound {
   readonly itemFingerprint: string;
   readonly itemAnswer: string;
   readonly solutionSteps: readonly string[];
+  /** Submitted latency in ms, or null when that side never submitted (Phase 5A). */
+  readonly playerLatencyMs: number | null;
+  readonly opponentLatencyMs: number | null;
 }
 
 export interface DuelState {
@@ -97,6 +114,8 @@ export interface DuelState {
   readonly gameId: GameId;
   readonly categoryId: CategoryId;
   readonly mode: GameMode;
+  /** Phase 5A: `'quick'` keeps the fixed-round contract; `'endless'` never ends at `roundCount`. */
+  readonly sessionMode: DuelSessionMode;
   readonly roundCount: number;
 
   readonly items: readonly GeneratedItem[];
@@ -133,6 +152,8 @@ export interface CreateDuelInput {
   readonly nowMs: number;
   /** Seed for the simulated opponent; ignored for human-vs-human. */
   readonly seed?: number | string;
+  /** Phase 5A; defaults to `'quick'` so existing callers are unchanged. */
+  readonly sessionMode?: DuelSessionMode;
 }
 
 /** Build a QUEUED duel ready for matchmaking. */
@@ -145,6 +166,9 @@ export function createDuelState(input: CreateDuelInput): DuelState {
     gameId: input.gameId,
     categoryId: game.primaryCategory,
     mode: input.mode,
+    sessionMode: input.sessionMode !== undefined && DUEL_SESSION_MODES.includes(input.sessionMode)
+      ? input.sessionMode
+      : 'quick',
     roundCount: input.items.length,
     items: input.items,
     playerId: input.playerId,
@@ -188,7 +212,16 @@ export type DuelAction =
       readonly latencyMs: number;
     }
   | { readonly type: 'TIMEOUT'; readonly nowMs: number }
-  | { readonly type: 'NEXT_ROUND'; readonly nowMs: number }
+  | {
+      readonly type: 'NEXT_ROUND';
+      readonly nowMs: number;
+      /**
+       * Phase 5A (endless only): the freshly drawn unique item that extends
+       * the match. Absent in quick duels; absent in endless duels only when
+       * the question pool is exhausted, which then ends the match cleanly.
+       */
+      readonly nextItem?: GeneratedItem;
+    }
   | { readonly type: 'END_MATCH'; readonly nowMs: number }
   | { readonly type: 'SETTLE'; readonly nowMs: number };
 
@@ -241,6 +274,9 @@ function buildResolvedRound(
   const item = state.items[state.roundIndex];
   const { winnerId, reason } = resolveRoundFromSubmissions(submissions);
 
+  const playerSubmission = submissions.find((s) => s.playerId === state.playerId);
+  const opponentSubmission = submissions.find((s) => s.playerId === state.opponentId);
+
   return {
     roundIndex: state.roundIndex,
     winnerId,
@@ -250,6 +286,8 @@ function buildResolvedRound(
     itemFingerprint: item?.fingerprint ?? '',
     itemAnswer: item?.answer ?? '',
     solutionSteps: item?.solutionSteps ?? [],
+    playerLatencyMs: playerSubmission ? Math.max(0, playerSubmission.latencyMs) : null,
+    opponentLatencyMs: opponentSubmission ? Math.max(0, opponentSubmission.latencyMs) : null,
   };
 }
 
@@ -405,6 +443,16 @@ export function duelReducer(state: DuelState, action: DuelAction): DuelResult {
       }
 
       const nextIndex = state.roundIndex + 1;
+
+      // Endless: a freshly drawn item extends the match instead of ending it.
+      // The item list and round count grow together, so an endless duel never
+      // ends at a fixed denominator through this action.
+      if (state.sessionMode === 'endless' && action.nextItem !== undefined) {
+        const items = [...state.items, action.nextItem];
+        const extended: DuelState = { ...state, items, roundCount: items.length };
+        return ok(startRound(extended, nextIndex, action.nowMs));
+      }
+
       if (nextIndex >= state.roundCount) {
         return ok({ ...state, phase: 'MATCH_ENDED', endedAtMs: action.nowMs });
       }
@@ -550,7 +598,9 @@ function outcomeFromScores(playerScore: number, opponentScore: number): Settleme
  * fresh objects, and the caller's state is never mutated.
  *
  * `practice_bot` is the only mode that yields K = 0; `ranked_bot` and `ranked`
- * both move the ladder.
+ * both move the ladder. Endless duels (Phase 5A) NEVER move the ladder
+ * regardless of mode: K = 0 and the rating table is carried by reference
+ * (rating AND gamesPlayed unchanged), preserving ranked Quick Duel integrity.
  */
 export function settleMatch(
   matchState: DuelState,
@@ -564,10 +614,13 @@ export function settleMatch(
   const outcome = outcomeFromScores(playerScore, opponentScore);
 
   /* --- Elo --------------------------------------------------------- */
+  const isEndless = matchState.sessionMode === 'endless';
   const ratingEntry = getRatingEntry(storeState.ratings, categoryId);
   const eloOutcome = outcome === 'draw' ? 'draw' : outcome;
-  // `practice_bot` is the only zero-K mode; everything else is rated.
-  const eloMode: GameMode = matchState.mode === 'practice_bot' ? 'practice_bot' : 'ranked';
+  // `practice_bot` is the only zero-K mode; everything else is rated. Endless
+  // is zero-K too, so an endless ranked_bot duel still cannot move the ladder.
+  const eloMode: GameMode =
+    isEndless || matchState.mode === 'practice_bot' ? 'practice_bot' : 'ranked';
 
   const elo = calculateElo({
     playerRating: ratingEntry.rating,
@@ -577,12 +630,16 @@ export function settleMatch(
     mode: eloMode,
   });
 
-  const nextRatings = applyMatchToRatings(storeState.ratings, {
-    categoryId,
-    opponentRating: matchState.opponentRating,
-    outcome: eloOutcome,
-    mode: eloMode,
-  });
+  // Endless carries the table by reference: no rating move, no gamesPlayed
+  // increment — exactly like Wave B/C solo settlements.
+  const nextRatings: RatingTable = isEndless
+    ? storeState.ratings
+    : applyMatchToRatings(storeState.ratings, {
+        categoryId,
+        opponentRating: matchState.opponentRating,
+        outcome: eloOutcome,
+        mode: eloMode,
+      });
 
   /* --- Streak ------------------------------------------------------ */
   const nowIso = new Date(
@@ -677,7 +734,7 @@ export function settleMatch(
     ratingDelta: nextRatings[categoryId].rating - ratingEntry.rating,
     ratingBefore: ratingEntry.rating,
     ratingAfter: nextRatings[categoryId].rating,
-    rated: eloMode !== 'practice_bot',
+    rated: !isEndless && eloMode !== 'practice_bot',
     xpGained: xpAfter - xpBefore,
     xpBefore,
     xpAfter,

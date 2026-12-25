@@ -17,6 +17,8 @@ import { analyzeWeaknesses, type WeaknessTable } from './weakness';
 import { getGame } from './registry';
 import { MAX_DIFFICULTY_LEVEL, MIN_DIFFICULTY_LEVEL } from './types';
 import type { DateKey, GameId, GameMode, SubType } from './types';
+import { drawUniqueQuestion, fingerprintGeneratedItem, selectNextCategory } from './questionUniqueness';
+import type { QuestionAttemptGenerator, UniqueQuestionResult } from './questionUniqueness';
 
 /* ------------------------------------------------------------------ */
 /* Store state                                                         */
@@ -233,6 +235,124 @@ export function buildDuelSession(request: DuelSessionRequest): DuelSession {
     weakCount: slots.filter((s) => s.source === 'weak').length,
     standardCount: slots.filter((s) => s.source === 'standard').length,
   };
+}
+
+/* ------------------------------------------------------------------ */
+/* Endless duel: bounded on-demand unique item draw (Phase 5A)         */
+/* ------------------------------------------------------------------ */
+
+export interface EndlessItemDrawRequest {
+  readonly gameId: GameId;
+  /** Persisted state slice used to derive the base difficulty level. */
+  readonly storeState: SessionStoreState;
+  /** Deterministic seed for this draw (round-scoped by the caller). */
+  readonly seed: number | string;
+  /** 0-based index of the round this item will occupy. */
+  readonly roundIndex: number;
+  /** Sub-type of the round just resolved, for no-back-to-back rotation. */
+  readonly previousSubType: SubType | null;
+  /** Canonical fingerprints already played this session. */
+  readonly sessionSeenFingerprints: Iterable<string>;
+  /** Persisted per-game fingerprints from the bounded ring buffer. */
+  readonly historyFingerprints?: Iterable<string>;
+  /** Per-draw attempt cap; always clamped to `MAX_GENERATION_ATTEMPTS`. */
+  readonly maxAttempts?: number;
+  /**
+   * Overrides the Wave A generator. Test seam for finite deterministic
+   * pools; production flows leave it unset and get the real generators.
+   */
+  readonly generator?: QuestionAttemptGenerator<GeneratedItem>;
+}
+
+/**
+ * Deterministic level nudge for bounded retry attempts: attempt 0 asks for
+ * the base level, later attempts probe one step above, then below, then two
+ * above, and so on. The generators clamp the final value into 1–10.
+ */
+function levelNudge(base: number, attempt: number): number {
+  if (attempt <= 0) return base;
+  const step = Math.ceil(attempt / 2);
+  return attempt % 2 === 1 ? base + step : base - step;
+}
+
+/**
+ * Draw ONE unique item for an endless duel round.
+ *
+ * Composes the Phase 5A uniqueness contract end to end: `selectNextCategory`
+ * rotates the sub-type (never the immediately previous one), the item is
+ * generated through the same Wave A dispatch Quick Duel uses, and
+ * `drawUniqueQuestion` enforces the bounded attempt budget against both the
+ * session's and the persisted history's fingerprints. Pool exhaustion is a
+ * structured `QUESTION_POOL_EXHAUSTED` result — never a throw, never a hang.
+ */
+export function drawEndlessItem(
+  request: EndlessItemDrawRequest,
+): UniqueQuestionResult<GeneratedItem> {
+  const eligible = getGame(request.gameId).subTypes.filter(isWaveASubType);
+
+  const exhausted = (attempts: number, reason: string): UniqueQuestionResult<GeneratedItem> => ({
+    status: 'exhausted',
+    code: 'QUESTION_POOL_EXHAUSTED',
+    attempts,
+    reason,
+  });
+
+  if (eligible.length === 0) {
+    return exhausted(0, `${request.gameId} has no Wave A generators`);
+  }
+
+  const pickSeed = seedFromString(
+    'endless-pick',
+    request.gameId,
+    String(request.seed),
+    request.roundIndex,
+  );
+  const subType = selectNextCategory(
+    eligible,
+    request.previousSubType === null ? [] : [request.previousSubType],
+    pickSeed,
+  );
+  if (subType === null) {
+    return exhausted(0, `No eligible sub-type for ${request.gameId}`);
+  }
+
+  const base = baseLevelForGame(request.storeState, request.gameId);
+
+  const generator: QuestionAttemptGenerator<GeneratedItem> =
+    request.generator ??
+    ((attemptSeed: number, attempt: number) =>
+      generateItemForSubType(createRng(attemptSeed), subType, {
+        level: levelNudge(base, attempt),
+        index: request.roundIndex,
+      }));
+
+  // One bounded widening pass: probe two levels above the base band. With a
+  // custom generator the override IS the pool, so it serves both passes.
+  const widenGenerator: QuestionAttemptGenerator<GeneratedItem> =
+    request.generator ??
+    ((attemptSeed: number, attempt: number) =>
+      generateItemForSubType(createRng(attemptSeed), subType, {
+        level: levelNudge(base + 2, attempt),
+        index: request.roundIndex + 1000,
+      }));
+
+  return drawUniqueQuestion({
+    gameId: request.gameId,
+    seed: seedFromString(
+      'endless-draw',
+      request.gameId,
+      String(request.seed),
+      request.roundIndex,
+    ),
+    generator,
+    widenGenerator,
+    // Canonical fingerprint — the SAME format the persisted ring buffer
+    // stores, so session and history checks can never disagree.
+    fingerprintOf: (item) => fingerprintGeneratedItem(item),
+    sessionSeenFingerprints: request.sessionSeenFingerprints,
+    historyFingerprints: request.historyFingerprints,
+    maxAttempts: request.maxAttempts,
+  });
 }
 
 /* ------------------------------------------------------------------ */
