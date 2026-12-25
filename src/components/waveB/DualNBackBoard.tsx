@@ -194,7 +194,9 @@ export function DualNBackStage({
           }`}
         >
           <span>Position Match</span>
-          <kbd className="mt-0.5 font-mono text-xs opacity-80">A / ←</kbd>
+          <kbd className="mt-0.5 hidden font-mono text-xs opacity-80 [@media(hover:hover)_and_(pointer:fine)]:inline-flex">
+            A / ←
+          </kbd>
         </button>
 
         <button
@@ -210,7 +212,9 @@ export function DualNBackStage({
           }`}
         >
           <span>Number Match</span>
-          <kbd className="mt-0.5 font-mono text-xs opacity-80">L / →</kbd>
+          <kbd className="mt-0.5 hidden font-mono text-xs opacity-80 [@media(hover:hover)_and_(pointer:fine)]:inline-flex">
+            L / →
+          </kbd>
         </button>
       </div>
     </div>

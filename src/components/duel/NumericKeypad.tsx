@@ -1,17 +1,14 @@
 /**
- * NumericKeypad — the custom 3×4 keypad used for every numeric/sequence round.
+ * NumericKeypad — custom 3×4 keypad memoized for smooth countdown frames.
  *
- * HARD REQUIREMENTS
- * -----------------
- *   - No focusable `<input>` is ever rendered, so the Android/iOS system
- *     keyboard can never open over the duel.
- *   - Keys are >= 48×56px with >= 8px gutters (touch target guidance).
- *   - The minus key renders ONLY when `allowNegative` is true for the item.
- *   - Explicit Submit — answers are never committed on the last keystroke.
- *
- * Physical keyboards are handled by `useDuelController` (0–9, `-`, Backspace,
- * Enter), so this component only needs to own the on-screen buttons.
+ * HARD REQUIREMENTS:
+ *   - No focusable `<input>` is ever rendered (OS keyboard stays closed).
+ *   - Keys are >= 48×56px with 8px gutters.
+ *   - Minus key renders ONLY when `allowNegative` is true.
+ *   - Explicit Submit — answers never auto-commit on the last keystroke.
  */
+
+import { memo } from 'react';
 
 import { MAX_ANSWER_DIGITS } from '../../domain/validator';
 
@@ -34,7 +31,7 @@ const DIGIT_ROWS: readonly (readonly string[])[] = [
   ['7', '8', '9'],
 ];
 
-export function NumericKeypad({
+export const NumericKeypad = memo(function NumericKeypad({
   value,
   onKey,
   onSubmit,
@@ -47,15 +44,19 @@ export function NumericKeypad({
   const atLimit = value.replace('-', '').length >= MAX_ANSWER_DIGITS;
 
   return (
-    <div className="surface-keypad rounded-card p-2" role="group" aria-label="Numeric keypad">
-      {/* Buffer display — a plain div, never an input. */}
+    <div
+      className="rounded-card border border-subtle bg-surface p-2"
+      role="group"
+      aria-label="Numeric keypad"
+    >
+      {/* Buffer display — plain div, never an input. */}
       <div
         className="mb-2 flex min-h-14 items-center justify-center rounded-key border border-subtle bg-base px-3"
         aria-live="polite"
         aria-atomic="true"
       >
         <span className="font-mono text-3xl font-bold tabular-nums tracking-widest text-text-primary">
-          {value.length > 0 ? value : <span className="text-text-tertiary">—</span>}
+          {value.length > 0 ? value : <span className="text-text-muted">—</span>}
         </span>
       </div>
 
@@ -73,7 +74,7 @@ export function NumericKeypad({
           )),
         )}
 
-        {/* Minus is conditional: it exists only when the item can go negative. */}
+        {/* Minus is conditional: exists only when negatives are allowed. */}
         {allowNegative ? (
           <KeypadKey
             label="−"
@@ -109,7 +110,7 @@ export function NumericKeypad({
           onClick={onClear}
           disabled={disabled || value.length === 0}
           aria-label="Clear answer"
-          className="min-h-12 rounded-key border border-subtle bg-elevated text-sm font-medium text-text-secondary transition-colors hover:bg-keypad disabled:opacity-40"
+          className="min-h-12 rounded-key border border-subtle bg-surface-2 text-sm font-semibold text-text-secondary transition-colors duration-fast hover:border-strong hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-40"
         >
           Clear
         </button>
@@ -119,16 +120,16 @@ export function NumericKeypad({
           onClick={onSubmit}
           disabled={disabled || !canSubmit}
           aria-label="Submit answer"
-          className="col-span-2 min-h-12 rounded-key bg-brand-lime text-sm font-bold text-ink transition-colors hover:bg-brand-lime-bright disabled:opacity-40"
+          className="col-span-2 min-h-12 rounded-key bg-accent text-sm font-bold text-on-accent transition-colors duration-fast hover:bg-accent-bright focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-40"
         >
           Submit
         </button>
       </div>
 
-      {hint ? <p className="mt-2 text-center text-xs text-text-tertiary">{hint}</p> : null}
+      {hint ? <p className="mt-2 text-center text-xs text-text-muted">{hint}</p> : null}
     </div>
   );
-}
+});
 
 /* ------------------------------------------------------------------ */
 /* Key                                                                 */
@@ -154,7 +155,7 @@ function KeypadKey({
       disabled={disabled}
       aria-label={ariaLabel}
       data-row={row}
-      className="min-h-[56px] min-w-[48px] rounded-key bg-keypad font-mono text-xl font-semibold tabular-nums text-text-primary transition-colors hover:bg-subtle active:bg-brand-lime active:text-ink disabled:opacity-30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-lime"
+      className="min-h-[56px] min-w-[48px] rounded-key border border-subtle bg-surface-2 font-mono text-xl font-semibold tabular-nums text-text-primary transition-colors duration-fast hover:border-strong active:bg-accent active:text-on-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-30"
     >
       {label}
     </button>

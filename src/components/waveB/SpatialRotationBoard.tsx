@@ -24,28 +24,40 @@ import {
 const TRIAL_COUNT = 10;
 const FEEDBACK_MS = 550;
 
+function polyominoSpan(cells: readonly { readonly x: number; readonly y: number }[]): number {
+  const maxX = Math.max(0, ...cells.map((cell) => cell.x));
+  const maxY = Math.max(0, ...cells.map((cell) => cell.y));
+  return Math.max(maxX + 1, maxY + 1);
+}
+
 function ShapeSvg({
   cells,
   label,
-  size = 144,
+  size = 136,
+  gridUnits,
 }: {
   readonly cells: readonly { readonly x: number; readonly y: number }[];
   readonly label: string;
   readonly size?: number;
+  readonly gridUnits?: number;
 }) {
   const maxX = Math.max(0, ...cells.map((cell) => cell.x));
   const maxY = Math.max(0, ...cells.map((cell) => cell.y));
   const columns = maxX + 1;
   const rows = maxY + 1;
+  const units = Math.max(gridUnits ?? 4, columns, rows);
   const gap = 0.08;
-  const width = columns + gap * (columns - 1);
-  const height = rows + gap * (rows - 1);
+  const total = units + gap * (units - 1);
+  const shapeWidth = columns + gap * (columns - 1);
+  const shapeHeight = rows + gap * (rows - 1);
+  const offsetX = (total - shapeWidth) / 2;
+  const offsetY = (total - shapeHeight) / 2;
 
   return (
     <svg
       role="img"
       aria-label={label}
-      viewBox={`0 0 ${width} ${height}`}
+      viewBox={`0 0 ${total} ${total}`}
       width={size}
       height={size}
       className="max-w-full"
@@ -53,12 +65,12 @@ function ShapeSvg({
       {cells.map((cell) => (
         <rect
           key={`${cell.x}-${cell.y}`}
-          x={cell.x * (1 + gap)}
-          y={cell.y * (1 + gap)}
+          x={offsetX + cell.x * (1 + gap)}
+          y={offsetY + cell.y * (1 + gap)}
           width="1"
           height="1"
           rx="0.12"
-          fill="#22C55E"
+          fill="var(--accent-primary)"
         />
       ))}
     </svg>
@@ -224,12 +236,15 @@ export function SpatialRotationBoard({
   };
 
   const trial = trials[trialIndex];
+  const sharedGridUnits = trial
+    ? Math.max(4, polyominoSpan(trial.cells), polyominoSpan(trial.targetCells))
+    : 4;
   const buttonClass =
-    'flex min-h-12 items-center justify-center rounded-card border border-subtle bg-elevated px-4 py-3 text-sm font-semibold text-text-primary transition-colors hover:bg-keypad focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-lime';
+    'flex min-h-12 items-center justify-center rounded-card border border-subtle bg-surface-2 px-4 py-3 text-sm font-semibold text-text-primary transition-colors duration-fast hover:border-strong focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent';
 
   return (
     <section className="mx-auto w-full max-w-[620px] space-y-3" aria-label="Spatial Rotation">
-      <header className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-subtle bg-card px-4 py-3">
+      <header className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-subtle bg-surface px-4 py-3">
         <div>
           <h2 className="text-base font-bold text-text-primary">Spatial Rotation</h2>
           <p className="text-sm text-text-secondary">
@@ -243,21 +258,21 @@ export function SpatialRotationBoard({
 
       <div
         data-testid="spatial-rotation-board"
-        className="min-h-[320px] rounded-card border border-subtle bg-[#1C1E1D] p-4 sm:p-6"
+        className="rounded-card border border-subtle bg-surface p-4 sm:p-5"
       >
         {!started ? (
-          <div className="flex min-h-[280px] flex-col items-center justify-center gap-4 text-center">
+          <div className="flex min-h-[220px] flex-col items-center justify-center gap-4 text-center">
             <p className="max-w-sm text-sm text-text-secondary">
               {rotationSubType === 'mental_rotation'
                 ? 'Decide whether the second shape is the same shape rotated or its mirror.'
                 : 'Study the rotated target, then choose the matching block shape.'}
             </p>
-            <button type="button" onClick={start} className="min-h-12 rounded-card bg-brand-lime px-6 font-bold text-ink hover:bg-brand-lime-bright focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-lime">
+            <button type="button" onClick={start} className="min-h-12 rounded-card bg-accent px-6 font-bold text-on-accent hover:bg-accent-bright focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
               Start
             </button>
           </div>
         ) : complete ? (
-          <div className="flex min-h-[280px] flex-col justify-center gap-4">
+          <div className="flex min-h-[220px] flex-col justify-center gap-4">
             <h3 className="text-center text-lg font-bold text-text-primary">Round complete</h3>
             <SpatialReview
               correct={finalResult?.reviewRows.filter((row) => row.correct).length ?? 0}
@@ -267,22 +282,22 @@ export function SpatialRotationBoard({
             />
           </div>
         ) : trial ? (
-          <div className={`flex flex-col items-center gap-5 ${reduceMotion ? '' : 'transition-opacity duration-150'}`}>
+          <div className={`flex flex-col items-center gap-4 ${reduceMotion ? '' : 'transition-opacity duration-150'}`}>
             {rotationSubType === 'mental_rotation' ? (
               <>
                 <div className="grid w-full grid-cols-2 gap-3">
-                  <div className="flex min-h-44 flex-col items-center justify-center gap-2 rounded-card bg-[#222424] p-3">
-                    <span className="text-xs text-text-secondary">Original</span>
-                    <ShapeSvg cells={trial.cells} label="Original polyomino" />
+                  <div className="flex min-h-44 flex-col items-center justify-center gap-2 rounded-card border border-subtle bg-surface-2 p-3">
+                    <span className="text-xs font-medium text-text-secondary">Original</span>
+                    <ShapeSvg cells={trial.cells} label="Original polyomino" gridUnits={sharedGridUnits} />
                   </div>
-                  <div className="flex min-h-44 flex-col items-center justify-center gap-2 rounded-card bg-[#222424] p-3">
-                    <span className="text-xs text-text-secondary">Compare</span>
-                    <ShapeSvg cells={trial.targetCells} label="Rotated or mirrored polyomino" />
+                  <div className="flex min-h-44 flex-col items-center justify-center gap-2 rounded-card border border-subtle bg-surface-2 p-3">
+                    <span className="text-xs font-medium text-text-secondary">Compare</span>
+                    <ShapeSvg cells={trial.targetCells} label="Rotated or mirrored polyomino" gridUnits={sharedGridUnits} />
                   </div>
                 </div>
                 <div className="grid w-full grid-cols-2 gap-3">
                   <button type="button" aria-label="Same shape, rotated" onPointerDown={(event) => handlePointerDown(event, 'same')} onKeyDown={(event) => handleKeyDown(event, 'same')} className={buttonClass}>
-                    <span aria-hidden="true" className="mr-2 text-lg text-brand-lime">↻</span>Same
+                    <span aria-hidden="true" className="mr-2 text-lg text-accent">↻</span>Same
                   </button>
                   <button type="button" aria-label="Mirrored shape" onPointerDown={(event) => handlePointerDown(event, 'mirrored')} onKeyDown={(event) => handleKeyDown(event, 'mirrored')} className={buttonClass}>
                     <span aria-hidden="true" className="mr-2 text-lg text-text-secondary">⇋</span>Mirrored
@@ -291,9 +306,9 @@ export function SpatialRotationBoard({
               </>
             ) : (
               <>
-                <div className="flex min-h-44 w-full flex-col items-center justify-center gap-2 rounded-card bg-[#222424] p-3">
-                  <span className="text-xs text-text-secondary">Target rotation · {trial.angle}°</span>
-                  <ShapeSvg cells={trial.targetCells} label="Target rotated polyomino" />
+                <div className="flex min-h-44 w-full flex-col items-center justify-center gap-2 rounded-card border border-subtle bg-surface-2 p-3">
+                  <span className="text-xs font-medium text-text-secondary">Target rotation · {trial.angle}°</span>
+                  <ShapeSvg cells={trial.targetCells} label="Target rotated polyomino" gridUnits={sharedGridUnits} />
                 </div>
                 <div className="grid w-full grid-cols-2 gap-3">
                   {trial.choices.map((cells, choiceIndex) => (
@@ -303,20 +318,22 @@ export function SpatialRotationBoard({
                       aria-label={`Shape option ${choiceIndex + 1}`}
                       onPointerDown={(event) => handlePointerDown(event, choiceIndex)}
                       onKeyDown={(event) => handleKeyDown(event, choiceIndex)}
-                      className="flex min-h-28 items-center justify-center rounded-card border border-subtle bg-[#222424] p-2 hover:border-brand-lime focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-lime"
+                      className="flex min-h-28 items-center justify-center rounded-card border border-subtle bg-surface-2 p-2 hover:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                     >
-                      <ShapeSvg cells={cells} label={`Shape option ${choiceIndex + 1}`} size={96} />
+                      <ShapeSvg cells={cells} label={`Shape option ${choiceIndex + 1}`} size={96} gridUnits={sharedGridUnits} />
                     </button>
                   ))}
                 </div>
               </>
             )}
-            {feedback !== null ? (
-              <p role="status" className={`text-sm font-semibold ${feedback ? 'text-brand-lime' : 'text-status-error'}`}>
-                <span aria-hidden="true" className="mr-2">{feedback ? '✓' : '×'}</span>
-                {feedback ? 'Correct' : 'Not quite'}
-              </p>
-            ) : null}
+            <div className="flex min-h-6 items-center justify-center">
+              {feedback !== null ? (
+                <p role="status" className={`text-sm font-semibold ${feedback ? 'text-status-success' : 'text-status-error'}`}>
+                  <span aria-hidden="true" className="mr-2">{feedback ? '✓' : '×'}</span>
+                  {feedback ? 'Correct' : 'Not quite'}
+                </p>
+              ) : null}
+            </div>
           </div>
         ) : null}
       </div>

@@ -1,8 +1,8 @@
 /**
  * MathBoard — G01 `mental_math_arena`.
  *
- * Renders the two arithmetic prompt shapes with large tabular numerals so
- * operands never shift width as the player reads them.
+ * Preserves full `×` / `÷` / `+` / `-` expression rendering with large tabular
+ * numerals and semantic dual-theme tokens inside the framed HudCard.
  */
 
 import type {
@@ -24,8 +24,10 @@ export function MathBoard({
 
   if (prompt.kind === 'missing_operand') {
     return (
-      <div className="flex flex-col items-center gap-3">
-        <span className="text-xs uppercase tracking-wider text-text-tertiary">Solve for ?</span>
+      <div className="flex flex-col items-center gap-3 py-4">
+        <span className="rounded-full border border-subtle bg-surface-2 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-text-secondary">
+          Solve for ?
+        </span>
         <div className="font-mono text-4xl font-bold tabular-nums leading-tight text-text-primary sm:text-5xl">
           {prompt.template}
         </div>
@@ -33,10 +35,11 @@ export function MathBoard({
     );
   }
 
-  // arithmetic_expression — render operands individually so each stays tabular.
   return (
-    <div className="flex flex-col items-center gap-3">
-      <span className="text-xs uppercase tracking-wider text-text-tertiary">Calculate</span>
+    <div className="flex flex-col items-center gap-3 py-4">
+      <span className="rounded-full border border-subtle bg-surface-2 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-text-secondary">
+        Calculate
+      </span>
       <div
         className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 font-mono text-3xl font-bold tabular-nums leading-tight text-text-primary sm:text-4xl"
         aria-label={prompt.expression}
@@ -52,7 +55,7 @@ export function MathBoard({
           </span>
         ))}
         <span className="ml-2 text-text-secondary">=</span>
-        <span className="text-brand-lime">?</span>
+        <span className="text-accent">?</span>
       </div>
     </div>
   );

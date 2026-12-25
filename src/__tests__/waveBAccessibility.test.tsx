@@ -246,7 +246,8 @@ describe('Wave B non-colour signals', () => {
       />,
     );
     expect(waiting).toContain('Wait for target…');
-    expect(waiting).toContain('✋');
+    expect(waiting).toContain('data-testid="reaction-hand-icon"');
+    expect(waiting).toContain('<svg');
 
     const go = htmlOf(
       <ReactionMasterStage
@@ -412,7 +413,7 @@ describe('Wave B lime / ink token guard', () => {
     const code = readSource('components/waveB/ReactionMasterBoard.tsx');
 
     expect(code).toMatch(/bg-brand-lime text-ink/); // go target
-    expect(code).toMatch(/bg-status-error text-white/); // nogo octagon (documented exception)
+    expect(code).toMatch(/bg-status-error text-on-accent/); // nogo octagon (dual-theme WCAG AA semantic token)
   });
 });
 

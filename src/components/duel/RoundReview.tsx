@@ -9,7 +9,7 @@
 import { useState } from 'react';
 
 import type { SettlementSummary } from '../../domain/duelEngine';
-import { getSubType } from '../../domain/registry';
+import { getSubType, isSubTypeId } from '../../domain/registry';
 
 export function RoundReview({
   summary,
@@ -129,9 +129,6 @@ function Field({ label, value }: { readonly label: string; readonly value: strin
 }
 
 function subTypeLabel(subType: string): string {
-  try {
-    return getSubType(subType as never).label;
-  } catch {
-    return subType;
-  }
+  if (!isSubTypeId(subType)) return subType;
+  return getSubType(subType).label;
 }

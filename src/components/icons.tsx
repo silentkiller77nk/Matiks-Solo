@@ -211,6 +211,38 @@ export function MonitorIcon({ className }: IconProps) {
   );
 }
 
+export function HandStopIcon({ className }: IconProps) {
+  return (
+    <SvgIcon className={className}>
+      <path d="M18 11V6a2 2 0 00-4 0v4" />
+      <path d="M14 10V4a2 2 0 00-4 0v6" />
+      <path d="M10 10V5.5a2 2 0 00-4 0V14" />
+      <path d="M6 12.5a2 2 0 00-4 0V14a8 8 0 008 8h2a6 6 0 006-6v-5a2 2 0 00-4 0" />
+    </SvgIcon>
+  );
+}
+
+export function MedalIcon({ className }: IconProps) {
+  return (
+    <SvgIcon className={className}>
+      <path d="M8 3l4 6 4-6" />
+      <circle cx="12" cy="14.5" r="5.5" />
+      <path d="M12 12v5" />
+    </SvgIcon>
+  );
+}
+
+export function HandshakeIcon({ className }: IconProps) {
+  return (
+    <SvgIcon className={className}>
+      <path d="M3.5 11.5l4-4 4 4" />
+      <path d="M20.5 11.5l-4-4-5 5" />
+      <path d="M7.5 15.5l4 3 5-5" />
+      <path d="M3.5 11.5l4 4M20.5 11.5l-4 4" />
+    </SvgIcon>
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /* 10 Distinct Game Icons (G01-G10)                                    */
 /* ------------------------------------------------------------------ */

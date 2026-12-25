@@ -2,18 +2,16 @@
  * ResultScreen — score summary, transparent rating panel, rewards and the
  * unlimited Post-Duel Review.
  *
- * Every number on this screen comes from `settleMatch()`'s `SettlementSummary`.
- * Nothing is recomputed in React: the Elo delta, K factor and expected score
- * are read straight from the domain so the panel can never disagree with the
- * rating that was actually applied.
+ * Every number comes verbatim from `settleMatch()`'s `SettlementSummary`.
  */
 
 import { useEffect, useState } from 'react';
 
 import type { SettlementSummary } from '../../domain/duelEngine';
 import { formatElo } from '../../domain/elo';
-import { getGame } from '../../domain/registry';
-import { Button, Card, Modal } from '../ui';
+import { getGame, isGameId } from '../../domain/registry';
+import { HandshakeIcon, MedalIcon, TrophyIcon } from '../icons';
+import { Button, HudCard, Modal, TopBar } from '../ui';
 import { RoundReview } from './RoundReview';
 
 export interface ResultScreenProps {
@@ -49,15 +47,43 @@ export function ResultScreen({
   const outcomeCopy = describeOutcome(summary, botName);
 
   return (
-    <div className="min-h-dvh bg-base">
-      <div className="mx-auto flex min-h-dvh w-full max-w-[480px] flex-col gap-4 px-4 py-6">
+    <div className="flex min-h-[100dvh] flex-col bg-base text-text-primary">
+      <TopBar
+        left={<span className="text-sm font-bold text-text-primary">{game}</span>}
+        right={
+          <span className="rounded-full border border-subtle bg-surface-2 px-2.5 py-1 text-[11px] font-semibold text-text-secondary">
+            {summary.rated ? 'Rated' : 'Unrated'}
+          </span>
+        }
+      />
+
+      <main className="mx-auto flex w-full max-w-[480px] flex-1 flex-col gap-4 px-4 py-5">
         {/* --- Outcome --------------------------------------------- */}
         <div className="text-center">
-          <div className="mb-2 text-4xl" aria-hidden="true">
-            {summary.outcome === 'win' ? '🏆' : summary.outcome === 'draw' ? '🤝' : '🥈'}
+          <div
+            aria-hidden="true"
+            className={`mx-auto mb-2 flex h-14 w-14 items-center justify-center rounded-full border ${
+              summary.outcome === 'win'
+                ? 'border-accent/40 bg-accent-tint text-accent'
+                : summary.outcome === 'draw'
+                  ? 'border-subtle bg-surface-2 text-text-secondary'
+                  : 'border-subtle bg-surface-2 text-text-primary'
+            }`}
+          >
+            {summary.outcome === 'win' ? (
+              <TrophyIcon className="h-7 w-7" />
+            ) : summary.outcome === 'draw' ? (
+              <HandshakeIcon className="h-7 w-7" />
+            ) : (
+              <MedalIcon className="h-7 w-7" />
+            )}
           </div>
           <h1 className="text-xl font-bold text-text-primary">
-            {summary.outcome === 'win' ? 'You won' : summary.outcome === 'draw' ? 'Draw' : 'Good match'}
+            {summary.outcome === 'win'
+              ? 'You won'
+              : summary.outcome === 'draw'
+                ? 'Draw'
+                : 'Good match'}
           </h1>
           <p className="mt-1 text-sm text-text-secondary">{outcomeCopy}</p>
 
@@ -67,13 +93,15 @@ export function ResultScreen({
         </div>
 
         {/* --- Rating panel ---------------------------------------- */}
-        <Card className="space-y-3">
+        <HudCard accent="primary" className="space-y-3">
           <div className="flex items-baseline justify-between">
-            <span className="text-xs uppercase tracking-wider text-text-secondary">Rating</span>
+            <span className="text-xs font-semibold uppercase tracking-wider text-text-secondary">
+              Rating
+            </span>
             <span
               className={`font-mono text-sm font-bold tabular-nums ${
                 roundedDelta > 0
-                  ? 'text-brand-lime'
+                  ? 'text-status-success'
                   : roundedDelta < 0
                     ? 'text-status-error'
                     : 'text-text-secondary'
@@ -88,7 +116,7 @@ export function ResultScreen({
             <span className="font-mono text-2xl font-bold tabular-nums text-text-secondary">
               {formatElo(summary.ratingBefore)}
             </span>
-            <span aria-hidden="true" className="text-text-tertiary">
+            <span aria-hidden="true" className="text-text-muted">
               →
             </span>
             <span className="font-mono text-3xl font-bold tabular-nums text-text-primary">
@@ -111,24 +139,16 @@ export function ResultScreen({
           </dl>
 
           {!summary.rated ? (
-            <p className="rounded-key bg-elevated px-3 py-2 text-center text-xs text-text-secondary">
+            <p className="rounded-key border border-subtle bg-surface-2 px-3 py-2 text-center text-xs text-text-secondary">
               Practice Bot — K=0 (unrated). Your Elo is untouched.
             </p>
           ) : null}
-        </Card>
+        </HudCard>
 
         {/* --- Rewards strip ---------------------------------------- */}
         <div className="grid grid-cols-3 gap-2">
-          <RewardTile
-            label="XP"
-            value={`+${summary.xpGained}`}
-            tone="xp"
-          />
-          <RewardTile
-            label="Streak"
-            value={String(summary.streakResult.current)}
-            tone="streak"
-          />
+          <RewardTile label="XP" value={`+${summary.xpGained}`} tone="xp" />
+          <RewardTile label="Streak" value={String(summary.streakResult.current)} tone="streak" />
           <RewardTile
             label="Rounds"
             value={`${summary.correctCount}/${summary.roundsPlayed}`}
@@ -137,7 +157,7 @@ export function ResultScreen({
         </div>
 
         {/* --- Actions ---------------------------------------------- */}
-        <div className="mt-auto space-y-2 pb-safe">
+        <div className="pb-safe mt-auto space-y-2 pt-2">
           <Button variant="primary" onClick={onRematch} className="w-full">
             Rematch
           </Button>
@@ -146,18 +166,14 @@ export function ResultScreen({
             <Button onClick={onBackToArena}>Back to Arena</Button>
           </div>
         </div>
-      </div>
+      </main>
 
       {/* --- Level-up ---------------------------------------------- */}
-      <Modal
-        open={levelUpOpen}
-        onClose={() => setLevelUpOpen(false)}
-        title="Level up!"
-      >
+      <Modal open={levelUpOpen} onClose={() => setLevelUpOpen(false)} title="Level up!">
         <div className="space-y-3 text-center">
           <p className="text-sm text-text-secondary">
             You reached level{' '}
-            <span className="font-mono font-bold tabular-nums text-brand-lime">
+            <span className="font-mono font-bold tabular-nums text-accent">
               {summary.levelAfter}
             </span>
             .
@@ -201,7 +217,7 @@ function RewardTile({
         : 'text-text-primary';
 
   return (
-    <div className="surface-card flex flex-col items-center gap-1 p-3">
+    <div className="flex flex-col items-center gap-1 rounded-card border border-subtle bg-surface p-3">
       <span className={`font-mono text-lg font-bold tabular-nums ${toneClass}`}>{value}</span>
       <span className="text-xs text-text-secondary">{label}</span>
     </div>
@@ -247,9 +263,6 @@ function describeOutcome(summary: SettlementSummary, botName: string): string {
 }
 
 function safeGame(gameId: string): string {
-  try {
-    return getGame(gameId as never).title;
-  } catch {
-    return 'Duel';
-  }
+  if (!isGameId(gameId)) return 'Duel';
+  return getGame(gameId).title;
 }

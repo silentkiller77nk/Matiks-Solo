@@ -250,11 +250,11 @@ export function AttentionSwitchBoard({
   const trial = trials[trialIndex];
   const transition = trial ? transitionLabel(trial.transitionKind) : null;
   const actionClass =
-    'flex min-h-12 items-center justify-center gap-2 rounded-card border border-subtle bg-elevated px-4 py-3 text-base font-semibold text-text-primary transition-colors hover:bg-keypad focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-lime';
+    'flex min-h-12 items-center justify-center gap-1.5 whitespace-nowrap rounded-card border border-subtle bg-surface-2 px-3 py-3 text-sm font-semibold text-text-primary transition-colors duration-fast hover:border-strong focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent';
 
   return (
     <section className="mx-auto w-full max-w-[560px] space-y-3" aria-label="Attention Switch">
-      <header className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-subtle bg-card px-4 py-3">
+      <header className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-subtle bg-surface px-4 py-3">
         <div>
           <h2 className="text-base font-bold text-text-primary">Attention Switch</h2>
           <p className="text-sm text-text-secondary">
@@ -266,20 +266,20 @@ export function AttentionSwitchBoard({
         </span>
       </header>
 
-      <div data-testid="attention-switch-board" className="min-h-[320px] rounded-card border border-subtle bg-[#1C1E1D] p-4 sm:p-6">
+      <div data-testid="attention-switch-board" className="rounded-card border border-subtle bg-surface p-4 sm:p-5">
         {!started ? (
-          <div className="flex min-h-[280px] flex-col items-center justify-center gap-4 text-center">
+          <div className="flex min-h-[220px] flex-col items-center justify-center gap-4 text-center">
             <p className="max-w-sm text-sm text-text-secondary">
               {attentionSubType === 'odd_one_out'
                 ? 'Three numbers follow the displayed rule. Choose the single exception.'
                 : 'For each number, decide whether it follows the current rule. Watch for rule changes.'}
             </p>
-            <button type="button" onClick={start} className="min-h-12 rounded-card bg-brand-lime px-6 font-bold text-ink hover:bg-brand-lime-bright focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-lime">
+            <button type="button" onClick={start} className="min-h-12 rounded-card bg-accent px-6 font-bold text-on-accent hover:bg-accent-bright focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
               Start
             </button>
           </div>
         ) : complete ? (
-          <div className="flex min-h-[280px] flex-col justify-center gap-4">
+          <div className="flex min-h-[220px] flex-col justify-center gap-4">
             <h3 className="text-center text-lg font-bold text-text-primary">Round complete</h3>
             <AttentionReview
               correct={finalResult?.reviewRows.filter((row) => row.correct).length ?? 0}
@@ -290,29 +290,35 @@ export function AttentionSwitchBoard({
             />
           </div>
         ) : trial && transition ? (
-          <div className={`flex flex-col gap-4 ${reduceMotion ? '' : 'transition-opacity duration-150'}`}>
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-subtle bg-[#222424] px-3 py-3">
+          <div className={`flex flex-col gap-3 ${reduceMotion ? '' : 'transition-opacity duration-150'}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-subtle bg-surface-2 px-3 py-3">
               <div>
                 <div className="text-xs text-text-secondary">Current rule</div>
                 <div className="flex items-center gap-2 text-base font-bold text-text-primary">
-                  <span aria-hidden="true" className="text-xl text-brand-lime">{RULE_GLYPHS[trial.ruleId]}</span>
+                  <span aria-hidden="true" className="text-xl text-accent">{RULE_GLYPHS[trial.ruleId]}</span>
                   {RULE_LABELS[trial.ruleId]}
                 </div>
               </div>
               <span
                 data-transition-kind={trial.transitionKind}
-                className="inline-flex min-h-10 items-center gap-2 rounded-full border border-subtle bg-card px-3 text-sm font-semibold text-text-primary"
+                className="inline-flex min-h-10 items-center gap-2 rounded-full border border-subtle bg-surface px-3 text-sm font-semibold text-text-primary"
               >
-                <span aria-hidden="true" className="text-brand-lime">{transition.glyph}</span>
+                <span aria-hidden="true" className="text-accent">{transition.glyph}</span>
                 {transition.text}
               </span>
             </div>
 
-            {trial.transitionKind === 'switch' && trial.previousRuleId ? (
-              <p className="text-center text-sm text-text-secondary">
-                Changed from {RULE_LABELS[trial.previousRuleId]}
-              </p>
-            ) : null}
+            {/* Reserved fixed-height slot prevents vertical jump on rule switches (zero CLS). */}
+            <div
+              data-testid="attention-rule-change-slot"
+              className="flex min-h-[1.5rem] items-center justify-center"
+            >
+              {trial.transitionKind === 'switch' && trial.previousRuleId ? (
+                <p className="text-center text-xs font-medium text-status-warn">
+                  Changed from {RULE_LABELS[trial.previousRuleId]}
+                </p>
+              ) : null}
+            </div>
 
             {attentionSubType === 'odd_one_out' ? (
               <>
@@ -329,7 +335,7 @@ export function AttentionSwitchBoard({
                       onPointerDown={(event) => handlePointerDown(event, index)}
                       className={actionClass}
                     >
-                      <span aria-hidden="true" className="text-sm text-brand-lime">{['①', '②', '③', '④'][index]}</span>
+                      <span aria-hidden="true" className="text-sm text-accent">{['①', '②', '③', '④'][index]}</span>
                       <span className="font-mono text-2xl tabular-nums">{number}</span>
                     </button>
                   ))}
@@ -337,7 +343,7 @@ export function AttentionSwitchBoard({
               </>
             ) : (
               <>
-                <div className="flex min-h-40 flex-col items-center justify-center gap-2 rounded-card bg-[#222424]">
+                <div className="flex min-h-36 flex-col items-center justify-center gap-2 rounded-card border border-subtle bg-surface-2">
                   <span className="text-xs text-text-secondary">Does this number follow the rule?</span>
                   <span className="font-mono text-6xl font-black tabular-nums text-text-primary">{trial.number}</span>
                 </div>
@@ -349,7 +355,7 @@ export function AttentionSwitchBoard({
                     onPointerDown={(event) => handlePointerDown(event, true)}
                     className={actionClass}
                   >
-                    <span aria-hidden="true" className="text-xl text-brand-lime">✓</span>
+                    <span aria-hidden="true" className="text-lg text-status-success">✓</span>
                     <span>Matches</span>
                   </button>
                   <button
@@ -359,19 +365,21 @@ export function AttentionSwitchBoard({
                     onPointerDown={(event) => handlePointerDown(event, false)}
                     className={actionClass}
                   >
-                    <span aria-hidden="true" className="text-xl text-status-error">×</span>
+                    <span aria-hidden="true" className="text-lg text-status-error">×</span>
                     <span>Does not match</span>
                   </button>
                 </div>
               </>
             )}
 
-            {feedback !== null ? (
-              <p role="status" className={`text-center text-sm font-semibold ${feedback ? 'text-brand-lime' : 'text-status-error'}`}>
-                <span aria-hidden="true" className="mr-2">{feedback ? '✓' : '×'}</span>
-                {feedback ? 'Correct' : 'Not quite'}
-              </p>
-            ) : null}
+            <div className="flex min-h-6 items-center justify-center">
+              {feedback !== null ? (
+                <p role="status" className={`text-center text-sm font-semibold ${feedback ? 'text-status-success' : 'text-status-error'}`}>
+                  <span aria-hidden="true" className="mr-2">{feedback ? '✓' : '×'}</span>
+                  {feedback ? 'Correct' : 'Not quite'}
+                </p>
+              ) : null}
+            </div>
           </div>
         ) : null}
       </div>

@@ -70,6 +70,17 @@ export const STROOP_CUE_GLYPHS: Readonly<Record<StroopCueSymbol, string>> = {
 /** Visual order of the four answer choices. */
 export const STROOP_CHOICES: readonly StroopColorId[] = STROOP_COLOR_IDS;
 
+/**
+ * Theme-calibrated display classes for the Stroop stimulus word so every ink
+ * clears WCAG AA (>= 4.5:1) against both Light (`#FFFFFF`) and Dark (`#0E151B`).
+ */
+const STROOP_WORD_COLOR_CLASS: Readonly<Record<StroopColorId, string>> = {
+  red: 'text-red-600 dark:text-[#F87171]',
+  blue: 'text-blue-600 dark:text-[#60A5FA]',
+  green: 'text-green-700 dark:text-[#4ADE80]',
+  yellow: 'text-yellow-700 dark:text-[#FACC15]',
+};
+
 function colorLabel(id: StroopColorId): string {
   return STROOP_PALETTE[id].label;
 }
@@ -141,19 +152,18 @@ export function StroopStage({
           : 'Tap the colour of the highlighted centre token'}
       </div>
 
-      {/* Stimulus */}
-      <div className="flex min-h-[168px] flex-col items-center justify-center gap-3 rounded-card border border-subtle bg-card px-3 py-5">
+      {/* Stimulus — dual-theme surface with WCAG AA calibrated Stroop ink classes. */}
+      <div className="flex min-h-[168px] flex-col items-center justify-center gap-3 rounded-card border border-subtle bg-surface px-3 py-5">
         {isConflict ? (
           <>
             <span
               data-testid="stroop-word"
               data-congruent={trial.congruent ? 'true' : 'false'}
-              className="select-none text-5xl font-bold tracking-wider sm:text-6xl"
-              style={{ color: STROOP_PALETTE[trial.inkColor].hex }}
+              className={`select-none text-5xl font-bold tracking-wider sm:text-6xl ${STROOP_WORD_COLOR_CLASS[trial.inkColor]}`}
             >
               {STROOP_PALETTE[trial.word].word}
             </span>
-            <span className="text-xs text-text-tertiary">Which colour is the ink?</span>
+            <span className="text-xs text-text-secondary">Which colour is the ink?</span>
           </>
         ) : (
           <>
@@ -175,7 +185,7 @@ export function StroopStage({
                       className={`flex h-10 w-10 items-center justify-center rounded-key border-2 ${
                         isTarget
                           ? 'border-brand-lime ring-2 ring-brand-lime/60'
-                          : 'border-subtle opacity-70'
+                          : 'border-strong opacity-70'
                       }`}
                       style={{ backgroundColor: STROOP_PALETTE[token.color].hex }}
                     >
@@ -196,7 +206,7 @@ export function StroopStage({
                 );
               })}
             </div>
-            <span className="text-xs text-text-tertiary">
+            <span className="text-xs text-text-secondary">
               Ignore every token except the one marked Target.
             </span>
           </>
@@ -246,7 +256,7 @@ export function StroopStage({
               <span className="flex items-center gap-1.5">
                 <span
                   aria-hidden="true"
-                  className="inline-block h-4 w-4 rounded-full border border-white/20"
+                  className="inline-block h-4 w-4 rounded-full border border-strong"
                   style={{ backgroundColor: token.hex }}
                 />
                 <span>{token.label}</span>
@@ -259,7 +269,9 @@ export function StroopStage({
               ) : null}
               <span className="flex items-center gap-1 text-xs font-normal opacity-80">
                 {isCorrectChoice ? '✓' : isWrongChoice ? '✗' : null}
-                <kbd className="font-mono">{STROOP_CHOICE_KEYS[index]}</kbd>
+                <kbd className="hidden font-mono [@media(hover:hover)_and_(pointer:fine)]:inline-flex">
+                  {STROOP_CHOICE_KEYS[index]}
+                </kbd>
               </span>
             </button>
           );

@@ -616,7 +616,8 @@ describe('G07 Reaction Master render smoke', () => {
 
     expect(html).toContain('data-phase="WAITING"');
     expect(html).toContain('Wait for target…');
-    expect(html).toContain('✋');
+    expect(html).toContain('data-testid="reaction-hand-icon"');
+    expect(html).toContain('<svg');
     expect(html).not.toContain('TAP!');
     expect(html).not.toContain('HOLD!');
   });
@@ -1207,7 +1208,8 @@ describe('WaveBSession render smoke', () => {
       expect(html).toContain('← Back');
       expect(html).toContain('Solo Practice · Updates Skill, XP');
       expect(html).toContain('Elo unchanged');
-      expect(html).toContain('background-color:#121313');
+      expect(html).toContain('bg-base');
+      expect(html).not.toContain('#121313');
       // No navigation chrome inside a live session.
       expect(html).not.toContain('FIND A DUEL');
       // A window leak during render would surface here as rendered "undefined".

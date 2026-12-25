@@ -1,8 +1,8 @@
 /**
  * LogicBoard — G03 `logic_challenge`.
  *
- *   number_series    → sequence tiles with a `?` slot, answered on the keypad.
- *   choice_puzzle    → readable clue card + four large (>=48px) choice buttons.
+ *   number_series → sequence tiles with a `?` slot, answered on the keypad.
+ *   choice_puzzle → readable clue panel + four >= 48px dual-theme choice buttons.
  */
 
 import type {
@@ -46,22 +46,24 @@ export function LogicBoard(props: LogicBoardProps): JSX.Element {
 
 function SeriesBoard({ prompt }: { readonly prompt: NumberSeriesPrompt }) {
   return (
-    <div className="flex flex-col items-center gap-4">
-      <span className="text-xs uppercase tracking-wider text-text-tertiary">Complete the series</span>
+    <div className="flex flex-col items-center gap-4 py-3">
+      <span className="rounded-full border border-subtle bg-surface-2 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-text-secondary">
+        Complete the series
+      </span>
 
       <div className="flex flex-wrap items-center justify-center gap-2">
         {prompt.terms.map((term, index) => (
           <span
             key={`${term}-${index}`}
-            className="flex min-w-[56px] items-center justify-center rounded-key border border-subtle bg-elevated px-3 py-3 font-mono text-2xl font-bold tabular-nums text-text-primary"
+            className="flex min-h-12 min-w-[52px] items-center justify-center rounded-key border border-subtle bg-surface-2 px-3 py-2.5 font-mono text-2xl font-bold tabular-nums text-text-primary"
           >
             {term}
           </span>
         ))}
 
-        {/* The unknown slot — clearly the thing being answered. */}
+        {/* Unknown slot — prominent accent outline & tinted fill. */}
         <span
-          className="flex min-w-[56px] items-center justify-center rounded-key border-2 border-dashed border-category-logic bg-category-logic/10 px-3 py-3 font-mono text-2xl font-bold text-category-logic"
+          className="flex min-h-12 min-w-[52px] items-center justify-center rounded-key border-2 border-dashed border-accent bg-accent-tint px-3 py-2.5 font-mono text-2xl font-bold text-accent"
           aria-label="Missing term"
         >
           ?
@@ -86,21 +88,23 @@ function ChoiceBoard({
 }) {
   return (
     <div className="flex w-full flex-col gap-4">
-      {/* Clue card */}
-      <div className="surface-card p-4">
-        <p className="mb-3 text-sm font-semibold text-text-primary">{prompt.question}</p>
+      {/* Clue block */}
+      <div className="rounded-card border border-subtle bg-surface-2 p-3.5">
+        <p className="mb-2.5 text-sm font-semibold text-text-primary">{prompt.question}</p>
         <ol className="space-y-1.5">
           {prompt.clues.map((clue, index) => (
             <li key={`${clue}-${index}`} className="flex gap-2 text-sm text-text-secondary">
-              <span className="font-mono tabular-nums text-text-tertiary">{index + 1}.</span>
+              <span className="font-mono font-semibold tabular-nums text-text-muted">
+                {index + 1}.
+              </span>
               <span>{clue}</span>
             </li>
           ))}
         </ol>
       </div>
 
-      {/* Four large choice buttons */}
-      <div className="grid grid-cols-2 gap-2" role="group" aria-label="Answer choices">
+      {/* Four tactile choice buttons */}
+      <div className="grid grid-cols-2 gap-2.5" role="group" aria-label="Answer choices">
         {choices.map((choice) => (
           <button
             key={choice}
@@ -108,7 +112,7 @@ function ChoiceBoard({
             onClick={() => onChoose(choice)}
             disabled={chooseDisabled}
             aria-label={`Choose ${choice}`}
-            className="min-h-14 rounded-key border border-subtle bg-elevated px-3 text-base font-semibold text-text-primary transition-colors hover:border-brand-lime hover:bg-keypad disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-lime"
+            className="min-h-14 rounded-key border border-subtle bg-surface-2 px-3 text-base font-semibold text-text-primary transition-colors duration-fast hover:border-accent hover:bg-accent-tint focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-40"
           >
             {choice}
           </button>
@@ -117,4 +121,3 @@ function ChoiceBoard({
     </div>
   );
 }
-

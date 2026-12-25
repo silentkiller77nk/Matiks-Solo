@@ -41,6 +41,7 @@ import {
   vibrateError,
   vibrateSuccess,
 } from '../../utils/feedback';
+import { BoltIcon, HandStopIcon } from '../icons';
 import type { WaveBBoardProps } from './boardTypes';
 
 /* ------------------------------------------------------------------ */
@@ -167,9 +168,9 @@ export function ReactionMasterStage({
           <>
             <span
               aria-hidden="true"
-              className="flex h-16 w-16 items-center justify-center rounded-full border-2 border-subtle bg-elevated text-2xl text-category-speed"
+              className="flex h-16 w-16 items-center justify-center rounded-full border-2 border-subtle bg-surface-2 text-category-speed"
             >
-              ⚡
+              <BoltIcon className="h-8 w-8" />
             </span>
             <div className="space-y-1">
               <h3 className="text-lg font-bold text-text-primary">Reaction Master</h3>
@@ -178,8 +179,12 @@ export function ReactionMasterStage({
                 completely still on the red octagon.
               </p>
             </div>
-            <p className="text-xs text-text-tertiary">
-              Tap the zone or press Space / Enter.
+            <p className="text-xs text-text-muted">
+              Tap the zone
+              <span className="hidden [@media(hover:hover)_and_(pointer:fine)]:inline">
+                {' '}or press Space / Enter
+              </span>
+              .
             </p>
             <button
               type="button"
@@ -196,12 +201,13 @@ export function ReactionMasterStage({
         {phase === 'WAITING' ? (
           <>
             <span
+              data-testid="reaction-hand-icon"
               aria-hidden="true"
-              className={`flex h-28 w-28 items-center justify-center rounded-full border-4 border-dashed border-subtle bg-elevated text-3xl text-text-secondary ${
+              className={`flex h-28 w-28 items-center justify-center rounded-full border-4 border-dashed border-subtle bg-surface-2 text-text-secondary ${
                 reduceMotion ? '' : 'animate-pulse'
               }`}
             >
-              ✋
+              <HandStopIcon className="h-12 w-12" />
             </span>
             <div className="space-y-1">
               <p className="text-xl font-bold text-text-primary">Wait for target…</p>
@@ -234,7 +240,7 @@ export function ReactionMasterStage({
             <span
               data-testid="reaction-nogo-target"
               style={{ clipPath: OCTAGON_CLIP }}
-              className="flex h-48 w-48 flex-col items-center justify-center gap-1 bg-status-error text-white"
+              className="flex h-48 w-48 flex-col items-center justify-center gap-1 bg-status-error text-on-accent"
             >
               <span aria-hidden="true" className="text-4xl leading-none">
                 ✕

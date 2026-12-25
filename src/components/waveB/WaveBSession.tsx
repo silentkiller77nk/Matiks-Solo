@@ -13,7 +13,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { getGame, getSubType } from '../../domain/registry';
+import { getGame, getSubType, isGameId, isSubTypeId } from '../../domain/registry';
 import { toLocalDateKey } from '../../domain/streak';
 import { attachSessionIdentity } from '../../domain/waveB';
 import type {
@@ -21,7 +21,7 @@ import type {
   WaveBCommitResult,
   WaveCSessionCommitInput,
 } from '../../state/waveBSettlement';
-import { Button, Modal } from '../ui';
+import { BottomSheet, Button, TopBar } from '../ui';
 import type { WaveBBoardCompletion, WaveBLaunchRequest } from './boardTypes';
 import { AttentionSwitchBoard } from './AttentionSwitchBoard';
 import { DualNBackBoard } from './DualNBackBoard';
@@ -48,20 +48,14 @@ interface AttemptState {
 }
 
 function safeGameInfo(gameId: string): { readonly code: string; readonly title: string } {
-  try {
-    const game = getGame(gameId as never);
-    return { code: game.code, title: game.title };
-  } catch {
-    return { code: '—', title: 'Wave B Session' };
-  }
+  if (!isGameId(gameId)) return { code: '—', title: 'Solo Session' };
+  const game = getGame(gameId);
+  return { code: game.code, title: game.title };
 }
 
 function safeSubTypeLabel(subType: string): string {
-  try {
-    return getSubType(subType as never).label;
-  } catch {
-    return subType;
-  }
+  if (!isSubTypeId(subType)) return subType;
+  return getSubType(subType).label;
 }
 
 export function WaveBSession({
@@ -208,10 +202,7 @@ export function WaveBSession({
   }
 
   return (
-    <div
-      className="min-h-dvh bg-base text-text-primary"
-      style={{ backgroundColor: '#121313' }}
-    >
+    <div className="flex min-h-[100dvh] flex-col bg-base text-text-primary">
       {phase === 'result' && completion !== null && outcome !== null ? (
         <WaveBResultCard
           gameId={request.gameId}
@@ -223,51 +214,60 @@ export function WaveBSession({
           onBack={() => onExit(request.source)}
         />
       ) : (
-        <div className="mx-auto w-full max-w-lg px-4 pb-8 pt-4">
-          {/* --- Session header (no bottom nav / rail inside a session) */}
-          <header className="mb-4 flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => setAbortOpen(true)}
-              aria-label="Abort session and go back"
-              className="inline-flex min-h-12 items-center justify-center rounded-card border border-subtle bg-elevated px-3 text-xs font-semibold text-text-primary transition-colors hover:bg-keypad focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-lime"
-            >
-              ← Back
-            </button>
-            <div className="min-w-0 flex-1 text-center">
-              <div className="truncate text-sm font-bold text-text-primary">
-                {gameInfo.title}
+        <>
+          <TopBar
+            left={
+              <button
+                type="button"
+                onClick={() => setAbortOpen(true)}
+                aria-label="Abort session and go back"
+                className="inline-flex min-h-12 items-center justify-center rounded-key border border-subtle bg-surface-2 px-3 text-xs font-semibold text-text-primary transition-colors duration-fast hover:border-strong focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              >
+                ← Back
+              </button>
+            }
+            center={
+              <div className="min-w-0 text-center">
+                <div className="truncate text-sm font-bold text-text-primary">
+                  {gameInfo.title}
+                </div>
+                <div className="truncate text-[11px] font-medium text-text-secondary">
+                  {subTypeLabel} · Lv {attempt.level}
+                </div>
               </div>
-              <div className="truncate text-[11px] text-text-secondary">
-                {subTypeLabel} · Lv {attempt.level}
-              </div>
-            </div>
-            <span className="hidden shrink-0 rounded-full border border-subtle bg-hud px-2.5 py-1 text-[10px] font-semibold text-text-secondary sm:inline-block">
-              Solo Practice · Elo unchanged
-            </span>
-          </header>
+            }
+            right={
+              <span className="rounded-full border border-subtle bg-surface-2 px-2 py-0.5 font-mono text-[10px] font-semibold text-text-muted">
+                {gameInfo.code}
+              </span>
+            }
+          />
 
-          <p className="mb-3 rounded-card border border-subtle bg-elevated px-3 py-2 text-center text-[11px] font-medium text-text-secondary">
-            Solo Practice · Updates Skill, XP &amp; Metrics · Elo unchanged
-          </p>
+          <div className="pb-safe mx-auto flex w-full max-w-lg flex-1 flex-col px-4 pb-6 pt-3">
+            <p className="mb-3 rounded-card border border-subtle bg-surface-2 px-3 py-2 text-center text-[11px] font-medium text-text-secondary">
+              Solo Practice · Updates Skill, XP &amp; Metrics · Elo unchanged
+            </p>
 
-          <main className="rounded-card border border-subtle bg-card p-4">{board}</main>
-        </div>
+            <main className="rounded-card border border-subtle bg-surface p-4">{board}</main>
+          </div>
+        </>
       )}
 
-      {/* --- Abort confirmation (mid-session only) -------------------- */}
-      <Modal
+      {/* --- Pause / Exit confirmation sheet (mid-session only) ----- */}
+      <BottomSheet
         open={abortOpen}
         onClose={() => setAbortOpen(false)}
         title="Abort this session?"
       >
         <div className="space-y-3">
           <p className="text-sm text-text-secondary">
-            This session is still in progress. Aborting discards it — no partial
-            attempts, XP, skill changes or logs are saved for an unfinished session.
+            Exiting now ends this incomplete session without saving partial attempts, XP,
+            skill changes, or logs.
           </p>
-          <div className="grid grid-cols-2 gap-2">
-            <Button onClick={() => setAbortOpen(false)}>Keep playing</Button>
+          <div className="grid grid-cols-2 gap-2.5">
+            <Button variant="primary" onClick={() => setAbortOpen(false)}>
+              Resume
+            </Button>
             <Button
               variant="danger"
               onClick={() => {
@@ -275,11 +275,11 @@ export function WaveBSession({
                 onExit(request.source);
               }}
             >
-              Abort session
+              End session
             </Button>
           </div>
         </div>
-      </Modal>
+      </BottomSheet>
     </div>
   );
 }

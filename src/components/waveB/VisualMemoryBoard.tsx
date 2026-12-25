@@ -112,8 +112,8 @@ export function VisualMemoryStage({
   return (
     <div className="mx-auto w-full max-w-[360px] space-y-3">
       {/* HUD */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="font-mono text-sm font-bold tabular-nums text-text-primary">
+      <div className="flex items-center justify-between gap-3">
+        <span className="min-w-0 truncate font-mono text-sm font-bold tabular-nums text-text-primary">
           {isReveal
             ? plan.mode === 'ordered'
               ? `Reveal ${Math.max(0, activeRevealIndex + 1)} / ${plan.targetCount}`
@@ -121,8 +121,8 @@ export function VisualMemoryStage({
             : `${selectedCount} / ${plan.targetCount} selected`}
         </span>
         <span
-          className={`rounded-full border border-subtle bg-elevated px-3 py-1 font-mono text-xs font-bold tabular-nums ${
-            isReveal ? 'text-category-memory' : 'text-brand-lime'
+          className={`shrink-0 whitespace-nowrap rounded-full border border-subtle bg-surface-2 px-3.5 py-1.5 font-mono text-xs font-bold tabular-nums ${
+            isReveal ? 'text-category-memory' : 'text-accent'
           }`}
         >
           {isReveal
