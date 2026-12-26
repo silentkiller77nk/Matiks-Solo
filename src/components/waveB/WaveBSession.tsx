@@ -15,6 +15,18 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { getGame, getSubType, isGameId, isSubTypeId } from '../../domain/registry';
 import { toLocalDateKey } from '../../domain/streak';
+import { buildCanonicalFingerprint } from '../../domain/questionUniqueness';
+import {
+  advanceSoloSet,
+  createSoloContinuityState,
+  summarizeSoloRun,
+} from '../../domain/soloContinuity';
+import type {
+  SoloContinuityState,
+  SoloRunMode,
+  SoloRunSummary,
+} from '../../domain/soloContinuity';
+import type { GameId } from '../../domain/types';
 import { attachSessionIdentity } from '../../domain/waveB';
 import type {
   WaveBSessionCommitInput,
@@ -39,6 +51,10 @@ export interface WaveBSessionProps {
   readonly commitWaveBSession: (input: WaveBSessionCommitInput) => WaveBCommitResult;
   readonly commitWaveCSession?: (input: WaveCSessionCommitInput) => WaveBCommitResult;
   readonly onExit: (destination: 'arena' | 'train') => void;
+  /** Phase 5B; defaults to `'standard'` so existing callers stay unchanged. */
+  readonly runMode?: SoloRunMode;
+  readonly initialFingerprints?: readonly string[];
+  readonly onPersistFingerprints?: (gameId: GameId, fingerprints: readonly string[]) => void;
 }
 
 interface AttemptState {
@@ -66,12 +82,28 @@ export function WaveBSession({
   commitWaveBSession,
   commitWaveCSession,
   onExit,
+  runMode = 'standard',
+  initialFingerprints,
+  onPersistFingerprints,
 }: WaveBSessionProps) {
+  const isContinuous = runMode === 'continuous';
   const [attempt, setAttempt] = useState<AttemptState>({
     id: 0,
     seed: request.seed,
     level: request.level,
   });
+  const [continuity, setContinuity] = useState<SoloContinuityState>(() =>
+    createSoloContinuityState({
+      gameId: request.gameId,
+      subType: request.subType,
+      level: request.level,
+      mode: runMode,
+      initialFingerprints,
+    }),
+  );
+  const [continuousSummary, setContinuousSummary] = useState<SoloRunSummary | undefined>(
+    undefined,
+  );
   const [phase, setPhase] = useState<'playing' | 'result'>('playing');
   const [completion, setCompletion] = useState<WaveBBoardCompletion | null>(null);
   const [outcome, setOutcome] = useState<WaveBCommitResult | null>(null);
@@ -79,6 +111,12 @@ export function WaveBSession({
 
   const startedAtRef = useRef(0);
   const settledRef = useRef<number | null>(null);
+  const continuityRef = useRef<SoloContinuityState>(continuity);
+  const nextSeedRef = useRef<number>(request.seed);
+
+  useEffect(() => {
+    continuityRef.current = continuity;
+  }, [continuity]);
 
   /* --- clock for the active attempt (never read inside render) ------- */
   useEffect(() => {
@@ -129,12 +167,62 @@ export function WaveBSession({
         };
       }
 
+      const setFingerprint = buildCanonicalFingerprint({
+        gameId: request.gameId,
+        subType: request.subType,
+        parameters: { seed: attempt.seed, level: attempt.level },
+      });
+      onPersistFingerprints?.(request.gameId, [setFingerprint]);
+
+      if (isContinuous) {
+        const trialsCompleted = boardCompletion.records.length;
+        const correctCount = boardCompletion.records.filter((record) => record.correct).length;
+        const advanced = advanceSoloSet(
+          continuityRef.current,
+          {
+            trialsCompleted,
+            correctCount,
+            setFingerprints: [setFingerprint],
+          },
+          request.seed,
+        );
+        continuityRef.current = advanced.state;
+        nextSeedRef.current = advanced.nextSeed;
+        setContinuity(advanced.state);
+        setContinuousSummary(summarizeSoloRun(advanced.state));
+      }
+
       setCompletion(boardCompletion);
       setOutcome(result);
       setPhase('result');
     },
-    [attempt.id, attempt.level, commitWaveBSession, commitWaveCSession, request.gameId, request.subType],
+    [
+      attempt.id,
+      attempt.level,
+      attempt.seed,
+      commitWaveBSession,
+      commitWaveCSession,
+      isContinuous,
+      onPersistFingerprints,
+      request.gameId,
+      request.seed,
+      request.subType,
+    ],
   );
+
+  const handleContinueNextSet = useCallback((): void => {
+    const nextId = attempt.id + 1;
+    const nextLevel =
+      outcome !== null && outcome.ok ? outcome.info.skillDelta.categoryAfter : attempt.level;
+
+    startedAtRef.current = Date.now();
+    settledRef.current = null;
+    setAbortOpen(false);
+    setCompletion(null);
+    setOutcome(null);
+    setPhase('playing');
+    setAttempt({ id: nextId, seed: Math.max(1, nextSeedRef.current), level: nextLevel });
+  }, [attempt.id, attempt.level, outcome]);
 
   const handlePlayAgain = useCallback((): void => {
     const nextId = attempt.id + 1;
@@ -212,6 +300,8 @@ export function WaveBSession({
           backLabel={backLabel}
           onPlayAgain={handlePlayAgain}
           onBack={() => onExit(request.source)}
+          continuousSummary={isContinuous ? continuousSummary : undefined}
+          onContinueNextSet={isContinuous ? handleContinueNextSet : undefined}
         />
       ) : (
         <>
@@ -237,9 +327,15 @@ export function WaveBSession({
               </div>
             }
             right={
-              <span className="rounded-full border border-subtle bg-surface-2 px-2 py-0.5 font-mono text-[10px] font-semibold text-text-muted">
-                {gameInfo.code}
-              </span>
+              isContinuous ? (
+                <span className="rounded-full border border-accent/40 bg-accent-tint px-2 py-0.5 font-mono text-[10px] font-semibold text-accent">
+                  Continuous · Set {continuity.setIndex + 1}
+                </span>
+              ) : (
+                <span className="rounded-full border border-subtle bg-surface-2 px-2 py-0.5 font-mono text-[10px] font-semibold text-text-muted">
+                  {gameInfo.code}
+                </span>
+              )
             }
           />
 
@@ -261,8 +357,9 @@ export function WaveBSession({
       >
         <div className="space-y-3">
           <p className="text-sm text-text-secondary">
-            Exiting now ends this incomplete session without saving partial attempts, XP,
-            skill changes, or logs.
+            {isContinuous
+              ? 'Your completed sets are already saved. Exiting now ends only the current in-progress set without saving.'
+              : 'Exiting now ends this incomplete session without saving partial attempts, XP, skill changes, or logs.'}
           </p>
           <div className="grid grid-cols-2 gap-2.5">
             <Button variant="primary" onClick={() => setAbortOpen(false)}>

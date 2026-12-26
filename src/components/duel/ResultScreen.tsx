@@ -8,18 +8,21 @@
 import { useEffect, useState } from 'react';
 
 import type { SettlementSummary } from '../../domain/duelEngine';
+import type { EndlessDuelSummary } from './duelFlow';
 import { formatElo } from '../../domain/elo';
 import { getGame, isGameId } from '../../domain/registry';
-import { HandshakeIcon, MedalIcon, TrophyIcon } from '../icons';
-import { Button, HudCard, Modal, TopBar } from '../ui';
+import { CheckIcon, HandshakeIcon, MedalIcon, TrophyIcon } from '../icons';
+import { Button, HudCard, Modal, StatusBadge, TopBar } from '../ui';
 import { RoundReview } from './RoundReview';
 
 export interface ResultScreenProps {
-  readonly summary: SettlementSummary;
+  readonly summary?: SettlementSummary;
+  readonly endlessSummary?: EndlessDuelSummary;
   readonly gameId: string;
   readonly botName: string;
   readonly reduceMotion: boolean;
   readonly onRematch: () => void;
+  readonly onPlayAgainEndless?: () => void;
   readonly onBackToArena: () => void;
 }
 
@@ -31,19 +34,133 @@ function easeOutCubic(t: number): number {
 
 export function ResultScreen({
   summary,
+  endlessSummary,
   gameId,
   botName,
   reduceMotion,
   onRematch,
+  onPlayAgainEndless,
   onBackToArena,
 }: ResultScreenProps) {
   const [reviewOpen, setReviewOpen] = useState(false);
-  const [levelUpOpen, setLevelUpOpen] = useState(summary.leveledUp);
+  const [levelUpOpen, setLevelUpOpen] = useState(summary?.leveledUp ?? false);
 
   const game = safeGame(gameId);
-  const animatedRating = useCountUp(summary.ratingAfter, reduceMotion);
-  const roundedDelta = Math.round(summary.ratingDelta);
+  const animatedRating = useCountUp(summary?.ratingAfter ?? 0, reduceMotion);
 
+  if (endlessSummary) {
+    const hasRounds = endlessSummary.roundsPlayed > 0;
+    const accuracyDisplay = hasRounds
+      ? `${Math.round(endlessSummary.accuracy * 100)}%`
+      : '—';
+    const avgLatencyDisplay =
+      hasRounds && endlessSummary.meanLatencyMs > 0
+        ? `${Math.round(endlessSummary.meanLatencyMs)} ms`
+        : '—';
+
+    return (
+      <div className="flex min-h-[100dvh] flex-col bg-base text-text-primary">
+        <TopBar
+          left={<span className="text-sm font-bold text-text-primary">{game}</span>}
+          right={
+            <StatusBadge
+              icon={<CheckIcon className="h-3 w-3" />}
+              label="Endless · Unrated"
+              tone="accent"
+            />
+          }
+        />
+
+        <main className="mx-auto flex w-full max-w-[480px] flex-1 flex-col gap-4 px-4 py-5">
+          <div className="text-center">
+            <div
+              aria-hidden="true"
+              className="mx-auto mb-2 flex h-14 w-14 items-center justify-center rounded-full border border-accent/40 bg-accent-tint text-accent"
+            >
+              {endlessSummary.outcome === 'win' ? (
+                <TrophyIcon className="h-7 w-7" />
+              ) : endlessSummary.outcome === 'draw' ? (
+                <HandshakeIcon className="h-7 w-7" />
+              ) : (
+                <MedalIcon className="h-7 w-7" />
+              )}
+            </div>
+            <h1 className="text-xl font-bold text-text-primary">Endless Duel Complete</h1>
+            <div className="mt-2 flex justify-center">
+              <StatusBadge
+                icon={<CheckIcon className="h-3 w-3" />}
+                label="Endless Duel · Elo unchanged"
+                tone="neutral"
+              />
+            </div>
+            <p className="mt-3 font-mono text-3xl font-bold tabular-nums text-text-primary">
+              {endlessSummary.playerScore} — {endlessSummary.opponentScore}
+            </p>
+          </div>
+
+          {endlessSummary.exhaustionCode === 'QUESTION_POOL_EXHAUSTED' ? (
+            <div
+              role="status"
+              className="rounded-card border border-status-warn/40 bg-status-warn/10 px-3 py-2 text-center text-xs font-medium text-text-primary"
+            >
+              All fresh questions in this pool have been completed.
+            </div>
+          ) : null}
+
+          <HudCard accent="primary">
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="rounded-key border border-subtle bg-surface-2 px-3 py-2.5">
+                <div className="text-[11px] text-text-muted">Rounds completed</div>
+                <div className="font-mono text-2xl font-bold tabular-nums text-text-primary">
+                  {endlessSummary.roundsPlayed}
+                </div>
+              </div>
+              <div className="rounded-key border border-subtle bg-surface-2 px-3 py-2.5">
+                <div className="text-[11px] text-text-muted">Accuracy</div>
+                <div className="font-mono text-2xl font-bold tabular-nums text-text-primary">
+                  {accuracyDisplay}
+                </div>
+              </div>
+              <div className="rounded-key border border-subtle bg-surface-2 px-3 py-2.5">
+                <div className="text-[11px] text-text-muted">Avg response</div>
+                <div className="font-mono text-lg font-bold tabular-nums text-text-primary">
+                  {avgLatencyDisplay}
+                </div>
+              </div>
+              <div className="rounded-key border border-subtle bg-surface-2 px-3 py-2.5">
+                <div className="text-[11px] text-text-muted">XP earned</div>
+                <div className="font-mono text-lg font-bold tabular-nums text-status-xp">
+                  +{endlessSummary.xpGained}
+                </div>
+              </div>
+            </div>
+            <p className="mt-3 text-center text-xs text-text-muted">
+              Practice run — K=0 (unrated). Your Elo rating is untouched.
+            </p>
+          </HudCard>
+
+          <div className="pb-safe mt-auto space-y-2 pt-2">
+            <Button
+              variant="primary"
+              onClick={onPlayAgainEndless ?? onRematch}
+              className="w-full"
+            >
+              Play Again
+            </Button>
+            <Button onClick={onBackToArena} className="w-full">
+              Return to Arena
+            </Button>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  if (!summary) {
+    return null;
+  }
+
+  const roundedDelta = Math.round(summary.ratingDelta);
   const outcomeCopy = describeOutcome(summary, botName);
 
   return (

@@ -13,6 +13,7 @@ import { useState } from 'react';
 
 import { getCategory, getGame, getSubType, getTechnique } from '../../domain/registry';
 import type { GameId, SubType } from '../../domain/types';
+import type { SoloRunSummary } from '../../domain/soloContinuity';
 import type { WaveBCommitResult, SkillDeltaDirection } from '../../state/waveBSettlement';
 import { TrophyIcon } from '../icons';
 import { AccentBar, Button, HudCard, Modal, TopBar } from '../ui';
@@ -27,6 +28,9 @@ export interface WaveBResultCardProps {
   readonly backLabel: string;
   readonly onPlayAgain: () => void;
   readonly onBack: () => void;
+  /** Phase 5B optional cumulative summary for Continuous Solo runs. */
+  readonly continuousSummary?: SoloRunSummary;
+  readonly onContinueNextSet?: () => void;
 }
 
 function directionMeta(direction: SkillDeltaDirection): {
@@ -85,6 +89,8 @@ export function WaveBResultCard({
   backLabel,
   onPlayAgain,
   onBack,
+  continuousSummary,
+  onContinueNextSet,
 }: WaveBResultCardProps) {
   const game = getGame(gameId);
   const subTypeDef = getSubType(subType);
@@ -248,14 +254,56 @@ export function WaveBResultCard({
           <section aria-label="Session review">{completion.details}</section>
         ) : null}
 
+        {/* --- Continuous run cumulative strip ----------------------- */}
+        {continuousSummary ? (
+          <HudCard>
+            <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-text-secondary">
+              Continuous Run
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div className="rounded-key border border-subtle bg-surface-2 px-2.5 py-2 text-center">
+                <div className="text-[10px] text-text-muted">Sets completed</div>
+                <div className="font-mono text-lg font-bold tabular-nums text-text-primary">
+                  {continuousSummary.setsCompleted}
+                </div>
+              </div>
+              <div className="rounded-key border border-subtle bg-surface-2 px-2.5 py-2 text-center">
+                <div className="text-[10px] text-text-muted">Total trials</div>
+                <div className="font-mono text-lg font-bold tabular-nums text-text-primary">
+                  {continuousSummary.totalTrialsCompleted}
+                </div>
+              </div>
+              <div className="rounded-key border border-subtle bg-surface-2 px-2.5 py-2 text-center">
+                <div className="text-[10px] text-text-muted">Cumulative accuracy</div>
+                <div className="font-mono text-lg font-bold tabular-nums text-text-primary">
+                  {continuousSummary.totalTrialsCompleted === 0
+                    ? '—'
+                    : `${Math.round(continuousSummary.accuracy * 100)}%`}
+                </div>
+              </div>
+            </div>
+          </HudCard>
+        ) : null}
+
         {/* --- Actions ----------------------------------------------- */}
-        <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-2">
-          <Button variant="primary" className="min-h-14 w-full" onClick={onPlayAgain}>
-            Play Again
-          </Button>
-          <Button className="min-h-14 w-full" onClick={onBack}>
-            {backLabel}
-          </Button>
+        <div className="space-y-2 pt-1">
+          {onContinueNextSet ? (
+            <Button variant="primary" className="min-h-14 w-full" onClick={onContinueNextSet}>
+              Next Set
+            </Button>
+          ) : null}
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <Button
+              variant={onContinueNextSet ? 'secondary' : 'primary'}
+              className="min-h-14 w-full"
+              onClick={onPlayAgain}
+            >
+              Play Again
+            </Button>
+            <Button className="min-h-14 w-full" onClick={onBack}>
+              {backLabel}
+            </Button>
+          </div>
         </div>
 
         {/* --- Level-up celebration ---------------------------------- */}

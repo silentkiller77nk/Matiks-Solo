@@ -17,6 +17,8 @@ import { WAVE_A_GAMES, DAILY_CHALLENGE_SIZE } from '../domain/sessionBuilder';
 import { WAVE_B_GAME_IDS } from '../domain/waveB/types';
 import { WAVE_C_GAME_IDS } from '../domain/waveC/types';
 import { GAME_DISPLAY_META, formatSubTypeLabel } from '../domain/displayLabels';
+import type { DuelSessionMode } from '../domain/duelEngine';
+import type { SoloRunMode } from '../domain/soloContinuity';
 import type { MatiksSaveDataV2 } from '../storage/schema';
 import type { SidecarData } from '../storage/store';
 import type { GameId, GameMode, SubType } from '../domain/types';
@@ -49,11 +51,11 @@ export interface ArenaViewProps {
   readonly telemetry: SidecarData;
   readonly defaultMode: GameMode;
   readonly onModeChange: (mode: GameMode) => void;
-  readonly onStartDuel: (gameId: GameId, mode: GameMode) => void;
+  readonly onStartDuel: (gameId: GameId, mode: GameMode, sessionMode?: DuelSessionMode) => void;
   readonly onWeaknessDrill: (gameId: GameId) => void;
   readonly onDailyChallenge: () => void;
-  /** Launch a solo session with the exact chosen sub-type. */
-  readonly onStartWaveB: (gameId: GameId, subType: SubType) => void;
+  /** Launch a solo session with the exact chosen sub-type and optional run mode. */
+  readonly onStartWaveB: (gameId: GameId, subType: SubType, runMode?: SoloRunMode) => void;
 }
 
 /** Solo-session disclosure shown in the solo lobby sheet. */
@@ -82,6 +84,8 @@ export function ArenaView(props: ArenaViewProps) {
   const [lobbyGame, setLobbyGame] = useState<GameId | null>(null);
   const [soloLobby, setSoloLobby] = useState<GameId | null>(null);
   const [streakOpen, setStreakOpen] = useState(false);
+  const [duelFormat, setDuelFormat] = useState<DuelSessionMode>('quick');
+  const [soloRunMode, setSoloRunMode] = useState<SoloRunMode>('standard');
 
   const levelProgress = getLevelProgress(data.economy.xp);
 
@@ -228,20 +232,25 @@ export function ArenaView(props: ArenaViewProps) {
 
           <div className="space-y-2.5 pt-1">
             <ModePill mode={defaultMode} onChange={onModeChange} />
+            <DuelFormatPill value={duelFormat} onChange={setDuelFormat} />
 
             <Button
               variant="primary"
               className="w-full py-3.5 text-sm"
-              onClick={() => onStartDuel(lastGame, defaultMode)}
+              onClick={() => onStartDuel(lastGame, defaultMode, duelFormat)}
             >
               <PlayIcon className="mr-2 h-4 w-4" />
-              FIND A DUEL — {GAME_DISPLAY_META[lastGame].title}
+              {duelFormat === 'endless'
+                ? `START ENDLESS — ${GAME_DISPLAY_META[lastGame].title}`
+                : `FIND A DUEL — ${GAME_DISPLAY_META[lastGame].title}`}
             </Button>
 
             <p className="text-center text-xs text-text-muted">
-              {defaultMode === 'practice_bot'
-                ? 'Practice Bot leaves your Elo rating untouched (K=0).'
-                : 'Rated Bot moves your category rating.'}
+              {duelFormat === 'endless'
+                ? 'Continuous practice · Elo unchanged (K=0).'
+                : defaultMode === 'practice_bot'
+                  ? 'Practice Bot leaves your Elo rating untouched (K=0).'
+                  : 'Rated Bot moves your category rating.'}
             </p>
           </div>
         </HudCard>
@@ -388,6 +397,8 @@ export function ArenaView(props: ArenaViewProps) {
       >
         {soloLobby ? (
           <div className="space-y-2.5">
+            <SoloRunModePill value={soloRunMode} onChange={setSoloRunMode} />
+
             {soloSubTypes.map((subType, index) => {
               const technique = subType.techniqueId
                 ? safeTechniqueLabel(subType.techniqueId)
@@ -400,7 +411,7 @@ export function ArenaView(props: ArenaViewProps) {
                   onClick={() => {
                     const gameId = soloLobby;
                     setSoloLobby(null);
-                    onStartWaveB(gameId, subType.id);
+                    onStartWaveB(gameId, subType.id, soloRunMode);
                   }}
                   className={`flex min-h-12 w-full items-center gap-3 rounded-card border bg-surface-2 px-4 py-3 text-left transition-colors duration-fast hover:border-strong focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
                     isPrimary ? 'border-accent' : 'border-subtle'
@@ -443,16 +454,21 @@ export function ArenaView(props: ArenaViewProps) {
       >
         {lobbyGame ? (
           <div className="space-y-2.5">
+            <DuelFormatPill value={duelFormat} onChange={setDuelFormat} />
+
             <Button
               variant="primary"
               className="w-full"
               onClick={() => {
-                onStartDuel(lobbyGame, defaultMode);
+                onStartDuel(lobbyGame, defaultMode, duelFormat);
                 setLobbyGame(null);
               }}
             >
-              Quick 5-Round Duel ·{' '}
-              {defaultMode === 'practice_bot' ? 'Practice Bot' : 'Rated Bot'}
+              {duelFormat === 'endless'
+                ? 'Start Endless Practice · Elo unchanged'
+                : `Quick 5-Round Duel · ${
+                    defaultMode === 'practice_bot' ? 'Practice Bot' : 'Rated Bot'
+                  }`}
             </Button>
 
             <Button
@@ -466,9 +482,11 @@ export function ArenaView(props: ArenaViewProps) {
             </Button>
 
             <p className="pt-1 text-center text-xs text-text-muted">
-              {defaultMode === 'practice_bot'
-                ? 'Practice Bot is unrated (K=0).'
-                : 'Rated Bot moves your rating.'}
+              {duelFormat === 'endless'
+                ? 'Continuous practice · Elo unchanged (K=0).'
+                : defaultMode === 'practice_bot'
+                  ? 'Practice Bot is unrated (K=0).'
+                  : 'Rated Bot moves your rating.'}
             </p>
           </div>
         ) : null}
@@ -517,6 +535,82 @@ function ModePill({
           aria-pressed={mode === option.id}
           className={`min-h-12 flex-1 rounded-key px-2 text-xs font-semibold transition-colors duration-fast focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
             mode === option.id
+              ? 'bg-accent text-on-accent'
+              : 'text-text-secondary hover:text-text-primary'
+          }`}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Segmented Quick Duel / Endless selector. Defaults to `'quick'`. */
+function DuelFormatPill({
+  value,
+  onChange,
+}: {
+  readonly value: DuelSessionMode;
+  readonly onChange: (next: DuelSessionMode) => void;
+}) {
+  const options: ReadonlyArray<{ readonly id: DuelSessionMode; readonly label: string }> = [
+    { id: 'quick', label: 'Quick Duel' },
+    { id: 'endless', label: 'Endless' },
+  ];
+
+  return (
+    <div
+      className="inline-flex w-full gap-1 rounded-key border border-subtle bg-surface-2 p-1"
+      role="group"
+      aria-label="Duel format"
+    >
+      {options.map((option) => (
+        <button
+          key={option.id}
+          type="button"
+          onClick={() => onChange(option.id)}
+          aria-pressed={value === option.id}
+          className={`min-h-12 flex-1 rounded-key px-2 text-xs font-semibold transition-colors duration-fast focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+            value === option.id
+              ? 'bg-accent text-on-accent'
+              : 'text-text-secondary hover:text-text-primary'
+          }`}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Segmented Standard / Continuous solo run selector. Defaults to `'standard'`. */
+function SoloRunModePill({
+  value,
+  onChange,
+}: {
+  readonly value: SoloRunMode;
+  readonly onChange: (next: SoloRunMode) => void;
+}) {
+  const options: ReadonlyArray<{ readonly id: SoloRunMode; readonly label: string }> = [
+    { id: 'standard', label: 'Standard' },
+    { id: 'continuous', label: 'Continuous' },
+  ];
+
+  return (
+    <div
+      className="inline-flex w-full gap-1 rounded-key border border-subtle bg-surface-2 p-1"
+      role="group"
+      aria-label="Solo run mode"
+    >
+      {options.map((option) => (
+        <button
+          key={option.id}
+          type="button"
+          onClick={() => onChange(option.id)}
+          aria-pressed={value === option.id}
+          className={`min-h-12 flex-1 rounded-key px-2 text-xs font-semibold transition-colors duration-fast focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+            value === option.id
               ? 'bg-accent text-on-accent'
               : 'text-text-secondary hover:text-text-primary'
           }`}

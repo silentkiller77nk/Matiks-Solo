@@ -13,8 +13,8 @@ import { memo, useState } from 'react';
 
 import { formatElo } from '../../domain/elo';
 import { getGame, isGameId } from '../../domain/registry';
-import { CloseIcon, GameIcon, PauseIcon } from '../icons';
-import { BottomSheet, Button, HudCard } from '../ui';
+import { CheckIcon, CloseIcon, GameIcon, PauseIcon } from '../icons';
+import { BottomSheet, Button, HudCard, StatusBadge } from '../ui';
 import { NumericKeypad } from './NumericKeypad';
 import { ItemBoard } from './ItemBoard';
 import type { DuelControllerResult } from './useDuelController';
@@ -96,12 +96,24 @@ export function DuelScreen({ controller, onCancel, reduceMotion }: DuelScreenPro
       <RoundProgressBar
         roundIndex={view.roundIndex}
         roundCount={view.roundCount}
+        isEndless={view.isEndless}
         remainingMs={view.remainingMs}
         timeLimitMs={item.timeLimitMs}
         urgent={view.urgent}
         reduceMotion={reduceMotion}
         botName={flow.bot.name}
       />
+
+      {view.exhaustionCode === 'QUESTION_POOL_EXHAUSTED' ? (
+        <div
+          role="status"
+          className="mx-auto mt-2 w-full max-w-[480px] px-4"
+        >
+          <div className="rounded-card border border-status-warn/40 bg-status-warn/10 px-3 py-2 text-center text-xs font-medium text-text-primary">
+            All fresh questions in this pool have been completed.
+          </div>
+        </div>
+      ) : null}
 
       {/* --- Zone 3: Centered framed question card ------------------ */}
       <main className="mx-auto flex w-full max-w-[480px] flex-1 flex-col items-center justify-center px-4 py-3">
@@ -150,26 +162,40 @@ export function DuelScreen({ controller, onCancel, reduceMotion }: DuelScreenPro
       <BottomSheet
         open={pauseOpen}
         onClose={() => setPauseOpen(false)}
-        title="Leave this duel?"
+        title={view.isEndless ? 'Finish endless duel?' : 'Leave this duel?'}
       >
         <div className="space-y-3">
           <p className="text-sm text-text-secondary">
-            Exiting now ends this incomplete session without saving partial match results or
-            rating changes.
+            {view.isEndless
+              ? 'Finishing now saves your completed rounds and XP. Your Elo rating stays unchanged (K=0).'
+              : 'Exiting now ends this incomplete session without saving partial match results or rating changes.'}
           </p>
           <div className="grid grid-cols-2 gap-2.5">
             <Button variant="primary" onClick={() => setPauseOpen(false)}>
               Resume
             </Button>
-            <Button
-              variant="danger"
-              onClick={() => {
-                setPauseOpen(false);
-                onCancel();
-              }}
-            >
-              End session
-            </Button>
+            {view.isEndless ? (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setPauseOpen(false);
+                  const finished = controller.finishEndless();
+                  if (finished === null) onCancel();
+                }}
+              >
+                Finish &amp; Save
+              </Button>
+            ) : (
+              <Button
+                variant="danger"
+                onClick={() => {
+                  setPauseOpen(false);
+                  onCancel();
+                }}
+              >
+                End session
+              </Button>
+            )}
           </div>
         </div>
       </BottomSheet>
@@ -184,6 +210,7 @@ export function DuelScreen({ controller, onCancel, reduceMotion }: DuelScreenPro
 const RoundProgressBar = memo(function RoundProgressBar({
   roundIndex,
   roundCount,
+  isEndless,
   remainingMs,
   timeLimitMs,
   urgent,
@@ -192,6 +219,7 @@ const RoundProgressBar = memo(function RoundProgressBar({
 }: {
   readonly roundIndex: number;
   readonly roundCount: number;
+  readonly isEndless: boolean;
   readonly remainingMs: number;
   readonly timeLimitMs: number;
   readonly urgent: boolean;
@@ -205,9 +233,24 @@ const RoundProgressBar = memo(function RoundProgressBar({
   return (
     <div className="mx-auto w-full max-w-[480px] space-y-1.5 px-4 pt-2.5">
       <div className="flex items-center justify-between gap-2 text-xs">
-        <span className="font-mono font-semibold tabular-nums text-text-secondary">
-          Round {Math.min(roundIndex + 1, roundCount)} / {roundCount}
-        </span>
+        <div className="flex items-center gap-1.5">
+          {isEndless ? (
+            <>
+              <StatusBadge
+                icon={<CheckIcon className="h-3 w-3" />}
+                label="Endless"
+                tone="accent"
+              />
+              <span className="font-mono font-semibold tabular-nums text-text-secondary">
+                Round {roundIndex + 1}
+              </span>
+            </>
+          ) : (
+            <span className="font-mono font-semibold tabular-nums text-text-secondary">
+              Round {Math.min(roundIndex + 1, roundCount)} / {roundCount}
+            </span>
+          )}
+        </div>
         <span className="truncate text-text-muted">vs {botName}</span>
         <span
           className={`font-mono text-sm font-bold tabular-nums ${

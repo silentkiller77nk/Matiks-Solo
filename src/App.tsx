@@ -15,7 +15,12 @@ import { Navigation } from './components/Navigation';
 import { DuelScreen } from './components/duel/DuelScreen';
 import { ResultScreen } from './components/duel/ResultScreen';
 import { useDuelController } from './components/duel/useDuelController';
-import type { DuelFlow } from './components/duel/duelFlow';
+import type {
+  DuelFlow,
+  EndlessDuelConfig,
+  EndlessDuelFinishResult,
+  EndlessDuelSummary,
+} from './components/duel/duelFlow';
 import type { WaveBLaunchRequest } from './components/waveB/boardTypes';
 
 import { useAppStore } from './state/useAppStore';
@@ -29,7 +34,8 @@ import { WAVE_B_GAME_IDS } from './domain/waveB/types';
 import { getCategorySkillState } from './domain/adaptive';
 import { getGame } from './domain/registry';
 import { settleMatch } from './domain/duelEngine';
-import type { SettlementSummary } from './domain/duelEngine';
+import type { DuelSessionMode, SettlementSummary } from './domain/duelEngine';
+import type { SoloRunMode } from './domain/soloContinuity';
 import { toLocalDateKey } from './domain/streak';
 import type { GameId, GameMode, SubType } from './domain/types';
 import type { GeneratedItem } from './domain/generators';
@@ -58,21 +64,27 @@ const WaveBSession = lazy(() => import('./components/waveB/WaveBSession'));
 interface MatchRequest {
   readonly gameId: GameId;
   readonly mode: GameMode;
+  readonly sessionMode: DuelSessionMode;
   readonly items: readonly GeneratedItem[];
   readonly source: 'duel' | 'drill' | 'daily';
   /** Latencies collected per round, for the durable logs. */
   readonly latencies: RoundLatency[];
 }
 
+type ResultState =
+  | { readonly kind: 'quick'; readonly summary: SettlementSummary; readonly flow: DuelFlow }
+  | { readonly kind: 'endless'; readonly summary: EndlessDuelSummary; readonly flow: DuelFlow };
+
 export default function App() {
   const app = useAppStore();
 
   /** The match currently being played; `null` when back at the shell. */
   const [request, setRequest] = useState<MatchRequest | null>(null);
-  /** The Wave B solo session currently being played; `null` otherwise. */
+  /** The Wave B/C solo session currently being played; `null` otherwise. */
   const [waveBRequest, setWaveBRequest] = useState<WaveBLaunchRequest | null>(null);
-  /** Settlement awaiting display once the duel reports SETTLED. */
-  const [result, setResult] = useState<{ summary: SettlementSummary; flow: DuelFlow } | null>(null);
+  const [waveBRunMode, setWaveBRunMode] = useState<SoloRunMode>('standard');
+  /** Settlement awaiting display once a quick or endless duel finishes. */
+  const [result, setResult] = useState<ResultState | null>(null);
 
   const reduceMotion = app.prefersReducedMotion;
   const soundOn = app.preferences.soundEnabled;
@@ -119,25 +131,31 @@ export default function App() {
 
   /* --- starting a match -------------------------------------------- */
   const startMatch = useCallback(
-    (gameId: GameId, mode: GameMode, source: MatchRequest['source'], items: readonly GeneratedItem[]) => {
+    (
+      gameId: GameId,
+      mode: GameMode,
+      source: MatchRequest['source'],
+      items: readonly GeneratedItem[],
+      sessionMode: DuelSessionMode = 'quick',
+    ) => {
       if (!app.data) return;
       setResult(null);
-      setRequest({ gameId, mode, items, source, latencies: [] });
+      setRequest({ gameId, mode, sessionMode, items, source, latencies: [] });
     },
     [app.data],
   );
 
   const startDuel = useCallback(
-    (gameId: GameId, mode: GameMode) => {
+    (gameId: GameId, mode: GameMode, sessionMode: DuelSessionMode = 'quick') => {
       if (!app.data) return;
       const session = buildDuelSession({
         gameId,
         mode,
         storeState: app.data,
-        roundCount: 5,
+        roundCount: sessionMode === 'endless' ? 1 : 5,
         seed: Date.now(),
       });
-      startMatch(gameId, mode, 'duel', session.items);
+      startMatch(gameId, mode, 'duel', session.items, sessionMode);
     },
     [app.data, startMatch],
   );
@@ -151,18 +169,24 @@ export default function App() {
         count: 5,
         seed: Date.now(),
       });
-      startMatch(gameId, 'practice_bot', 'drill', drill.items);
+      startMatch(gameId, 'practice_bot', 'drill', drill.items, 'quick');
     },
     [app.data, startMatch],
   );
 
   const startWaveB = useCallback(
-    (gameId: GameId, subType: SubType, source: 'arena' | 'train' = 'arena') => {
+    (
+      gameId: GameId,
+      subType: SubType,
+      source: 'arena' | 'train' = 'arena',
+      runMode: SoloRunMode = 'standard',
+    ) => {
       if (!app.data) return;
       const game = getGame(gameId);
       const level = getCategorySkillState(app.data.adaptive, game.primaryCategory).level;
       setResult(null);
       setRequest(null);
+      setWaveBRunMode(runMode);
       setWaveBRequest({
         gameId,
         subType,
@@ -229,6 +253,14 @@ export default function App() {
         app.recordDailyProgress(summary.roundsPlayed);
       }
 
+      // Persist played question fingerprints for Quick Duels too.
+      const quickFingerprints = flow.duel.items
+        .map((item) => item.fingerprint)
+        .filter((fp) => fp.length > 0);
+      if (quickFingerprints.length > 0) {
+        app.recordQuestionFingerprints(flow.duel.gameId, quickFingerprints);
+      }
+
       if (soundOn) {
         if (summary.outcome === 'win') playWinChime();
         else if (summary.outcome === 'loss') playLoseChime();
@@ -241,9 +273,34 @@ export default function App() {
       // Leave the live-duel branch atomically: `request` takes render priority
       // over `result`, so clearing it is what actually reveals ResultScreen.
       setRequest(null);
-      setResult({ summary, flow });
+      setResult({ kind: 'quick', summary, flow });
     },
     [app, request, soundOn, hapticsOn],
+  );
+
+  const handleEndlessFinished = useCallback(
+    (finishResult: EndlessDuelFinishResult) => {
+      if (!app.data) return;
+      const { flow, summary } = finishResult;
+
+      if (summary.xpGained > 0) {
+        app.commit((prev) => ({
+          ...prev,
+          economy: {
+            ...prev.economy,
+            xp: prev.economy.xp + summary.xpGained,
+          },
+        }));
+      }
+
+      if (summary.sessionFingerprints.length > 0) {
+        app.recordQuestionFingerprints(flow.duel.gameId, summary.sessionFingerprints);
+      }
+
+      setRequest(null);
+      setResult({ kind: 'endless', summary, flow });
+    },
+    [app],
   );
 
   /* --- gate screens --------------------------------------------------- */
@@ -288,6 +345,9 @@ export default function App() {
           reduceMotion={reduceMotion}
           commitWaveBSession={app.commitWaveBSession}
           commitWaveCSession={app.commitWaveCSession}
+          runMode={waveBRunMode}
+          initialFingerprints={data.questionHistory?.[waveBRequest.gameId]}
+          onPersistFingerprints={app.recordQuestionFingerprints}
           onExit={(destination) => {
             setWaveBRequest(null);
             app.setView(destination);
@@ -299,13 +359,26 @@ export default function App() {
 
   /* --- live duel ------------------------------------------------------- */
   if (request) {
+    const endlessConfig: EndlessDuelConfig | undefined =
+      request.sessionMode === 'endless'
+        ? {
+            storeState: {
+              adaptive: data.adaptive,
+              weakness: data.weakness,
+            },
+            historyFingerprints: data.questionHistory?.[request.gameId] ?? [],
+          }
+        : undefined;
+
     return (
       <DuelRunner
         request={request}
         ratings={data.ratings}
         reduceMotion={reduceMotion}
         soundOn={soundOn}
+        endless={endlessConfig}
         onSettled={handleSettled}
+        onEndlessFinished={handleEndlessFinished}
         onExit={() => {
           setRequest(null);
           setResult(null);
@@ -316,6 +389,33 @@ export default function App() {
 
   /* --- result ------------------------------------------------------------ */
   if (result) {
+    if (result.kind === 'endless') {
+      return (
+        <ResultScreen
+          endlessSummary={result.summary}
+          gameId={result.flow.duel.gameId}
+          botName={result.flow.bot.name}
+          reduceMotion={reduceMotion}
+          onRematch={() => {
+            const gameId = result.flow.duel.gameId;
+            const mode = result.flow.duel.mode;
+            setResult(null);
+            startDuel(gameId, mode, 'endless');
+          }}
+          onPlayAgainEndless={() => {
+            const gameId = result.flow.duel.gameId;
+            const mode = result.flow.duel.mode;
+            setResult(null);
+            startDuel(gameId, mode, 'endless');
+          }}
+          onBackToArena={() => {
+            setResult(null);
+            app.setView('arena');
+          }}
+        />
+      );
+    }
+
     return (
       <ResultScreen
         summary={result.summary}
@@ -326,7 +426,7 @@ export default function App() {
           const gameId = result.flow.duel.gameId;
           const mode = result.flow.duel.mode;
           setResult(null);
-          startDuel(gameId, mode);
+          startDuel(gameId, mode, 'quick');
         }}
         onBackToArena={() => {
           setResult(null);
@@ -350,7 +450,9 @@ export default function App() {
           onStartDuel={startDuel}
           onWeaknessDrill={startDrill}
           onDailyChallenge={startDaily}
-          onStartWaveB={(gameId, subType) => startWaveB(gameId, subType, 'arena')}
+          onStartWaveB={(gameId, subType, runMode) =>
+            startWaveB(gameId, subType, 'arena', runMode ?? 'standard')
+          }
         />
       ) : null}
 
@@ -402,14 +504,18 @@ function DuelRunner({
   ratings,
   reduceMotion,
   soundOn,
+  endless,
   onSettled,
+  onEndlessFinished,
   onExit,
 }: {
   readonly request: MatchRequest;
   readonly ratings: RatingTable;
   readonly reduceMotion: boolean;
   readonly soundOn: boolean;
+  readonly endless?: EndlessDuelConfig;
   readonly onSettled: (flow: DuelFlow) => void;
+  readonly onEndlessFinished: (result: EndlessDuelFinishResult) => void;
   readonly onExit: () => void;
 }) {
   const settledRef = useRef(false);
@@ -430,7 +536,10 @@ function DuelRunner({
     mode: request.mode,
     items: request.items,
     ratings,
+    sessionMode: request.sessionMode,
+    endless,
     onSettled: handleSettled,
+    onEndlessFinished,
   });
 
   const { view, flow } = controller;
@@ -472,7 +581,7 @@ function DuelRunner({
 /* Wave B lazy-load skeleton                                           */
 /* ------------------------------------------------------------------ */
 
-/** Dark `#121313` skeleton shown while the lazy Wave B session chunk loads. */
+/** Semantic surface skeleton shown while the lazy Wave B session chunk loads. */
 function WaveBSessionFallback() {
   return (
     <div
